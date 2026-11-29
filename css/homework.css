@@ -4868,15 +4868,13 @@ body.hw-drawer-open { overflow: hidden; }
     height: 100%;
 }
 
-/* Stretch the hub panel → stage → done surface so immersive results fill the workspace.
-   Allow vertical scroll when browser zoom shrinks the CSS viewport. */
+/* Stretch the hub panel → stage → done surface so immersive results fill the workspace. */
 .gc-workspace:has(.hw-done),
 .gc-workspace:has(.hw-play-stage:has(> .hw-done)),
 .gc-workspace:has(.gc-learn-hub.is-playing:has(.hw-done)) {
     display: flex;
     flex-direction: column;
-    overflow-x: hidden;
-    overflow-y: auto;
+    overflow: hidden;
 }
 
 .gc-workspace:has(.hw-done) > #hub-panel,
@@ -4890,21 +4888,27 @@ body.hw-drawer-open { overflow: hidden; }
 .gc-learn-hub.is-playing:has(.hw-done),
 .gc-learn-play:has(.hw-done),
 .hw-play-stage:has(> .hw-done) {
+    position: relative;
     display: flex;
     flex-direction: column;
     flex: 1 1 auto;
-    width: 100%;
-    max-width: none;
+    width: 100% !important;
+    max-width: none !important;
+    min-width: 0;
     min-height: 0;
     height: 100%;
+    margin: 0;
 }
 
 /* Library/studio roots that wrap the play stage also need to stretch. */
 #hub-panel:has(.hw-play-stage:has(> .hw-done)) > .hw-play-stage,
-#hub-panel-platform:has(.hw-play-stage:has(> .hw-done)) > .hw-play-stage {
+#hub-panel-platform:has(.hw-play-stage:has(> .hw-done)) > .hw-play-stage,
+.gc-learn-play:has(.hw-done) {
+    position: relative;
     flex: 1 1 auto;
     min-height: 0;
     height: 100%;
+    width: 100%;
 }
 
 main.gc-app.platform-hub.is-hw-focus .hw-play,
@@ -4913,7 +4917,7 @@ main.gc-app.platform-hub.is-hw-focus .gc-learn-hub.is-playing,
 main.gc-app.platform-hub.is-hw-focus .gc-learn-play:has(.hw-play),
 main.gc-app.platform-hub.is-hw-focus .gc-learn-play:has(.hw-done),
 main.gc-app.platform-hub.is-hw-focus .hw-play-stage:has(> .hw-done) {
-    min-height: 100dvh;
+    min-height: 0;
     height: 100%;
 }
 
@@ -6182,71 +6186,65 @@ main.gc-app.platform-hub.is-hw-studio-focus .hw-play.hw-review-intro {
 .hw-done {
     --hw-done-cream: #F6F1E6;
     --hw-done-ink: #302924;
-    --hw-done-chrome: 5.5rem;
     box-sizing: border-box;
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    flex: 1 1 auto;
-    width: 100%;
-    height: 100%;
-    /* Prefer parent height; dvh fallback only when parent height is indefinite. */
-    min-height: 100%;
-    padding: clamp(0.35rem, 1.2cqh, 0.85rem) clamp(0.65rem, 2.2vw, 1.35rem) clamp(0.45rem, 1.4cqh, 1rem);
+    /* Fill the play stage / learn-play host exactly — no dvh overflow fights. */
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    display: block;
+    width: auto;
+    height: auto;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
     text-align: center;
     background: var(--hw-done-cream);
-    overflow-x: hidden;
-    overflow-y: auto;
+    overflow: hidden;
     overscroll-behavior: contain;
     container-type: size;
     container-name: hw-done;
 }
 
-@supports (height: 100dvh) {
-    .hw-play.hw-done,
-    .hw-done {
-        min-height: max(100%, calc(100dvh - var(--hw-done-chrome)));
-    }
-}
-
-main.gc-app.platform-hub.is-hw-focus .hw-done {
-    --hw-done-chrome: 0rem;
-    min-height: 100%;
-    height: 100%;
-}
-
-main.gc-app.platform-hub.is-hw-studio-focus .hw-done {
-    --hw-done-chrome: 5.5rem;
-    min-height: 100%;
-    height: 100%;
+main.gc-app.platform-hub.is-hw-focus .hw-done,
+main.gc-app.platform-hub.is-hw-studio-focus .hw-done,
+.hw-play-stage:has(> .hw-done) > .hw-done,
+.gc-learn-play:has(.hw-done) > .hw-done {
+    position: absolute;
+    inset: 0;
+    width: auto;
+    height: auto;
+    min-height: 0;
 }
 
 .hw-play-stage:has(> .hw-done) {
-    min-height: 100%;
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
     height: 100%;
 }
 
 main.gc-app.platform-hub.is-hw-studio-focus .hw-play-stage:has(> .hw-done) {
-    min-height: 100%;
-    height: 100%;
-}
-
-main.gc-app.platform-hub.is-hw-studio-focus .hw-play-stage:has(> .hw-done) > .hw-done {
-    min-height: 100%;
+    min-height: 0;
     height: 100%;
 }
 
 .hw-done-workspace {
-    position: relative;
+    position: absolute;
+    inset: 0;
+    z-index: 0;
     display: flex;
-    flex: 1 1 auto;
     align-items: center;
     justify-content: center;
-    width: 100%;
+    width: auto;
     max-width: none;
-    min-height: min(100%, 32rem);
+    min-height: 0;
     height: auto;
     margin: 0;
+    padding: clamp(0.4rem, 1.5vmin, 1rem) clamp(0.55rem, 2vmin, 1.25rem);
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    box-sizing: border-box;
 }
 
 .hw-done-decor {
@@ -6272,9 +6270,9 @@ main.gc-app.platform-hub.is-hw-studio-focus .hw-play-stage:has(> .hw-done) > .hw
 
 .hw-done-fly {
     position: absolute;
-    left: clamp(0.15rem, 1.8vw, 1.75rem);
-    top: clamp(22%, 30cqh, 38%);
-    width: clamp(7rem, min(16vw, 22cqh), 15rem);
+    left: clamp(0rem, 1.2vw, 1.25rem);
+    top: clamp(18%, 26%, 34%);
+    width: clamp(6.5rem, min(15vw, 20cqh), 14rem);
     height: auto;
     object-fit: contain;
     transform-origin: center center;
@@ -6283,9 +6281,9 @@ main.gc-app.platform-hub.is-hw-studio-focus .hw-play-stage:has(> .hw-done) > .hw
 
 .hw-done-peek {
     position: absolute;
-    right: clamp(-4rem, -3.5vw, -0.75rem);
-    bottom: clamp(-3.25rem, -4.5cqh, -1rem);
-    width: clamp(13rem, min(32vw, 42cqh), 30rem);
+    right: clamp(-2.5rem, -2vw, 0rem);
+    bottom: clamp(-2rem, -2.5cqh, 0rem);
+    width: clamp(12rem, min(30vw, 40cqh), 28rem);
     height: auto;
     object-fit: contain;
     object-position: right bottom;
@@ -6319,15 +6317,15 @@ main.gc-app.platform-hub.is-hw-studio-focus .hw-play-stage:has(> .hw-done) > .hw
     display: flex;
     flex-direction: column;
     align-items: center;
-    justify-content: space-evenly;
-    gap: clamp(0.35rem, 1.6cqh, 1.1rem);
-    width: min(94%, clamp(18rem, 64cqw, 54rem));
+    justify-content: center;
+    gap: clamp(0.4rem, 1.6vmin, 1.1rem);
+    width: min(96%, clamp(22rem, 62vmin, 52rem));
     max-width: 100%;
     height: auto;
     max-height: none;
     min-height: 0;
     margin: 0 auto;
-    padding: clamp(0.35rem, 2.5cqh, 1.5rem) 0;
+    padding: clamp(0.25rem, 1.5vmin, 1rem) 0;
     box-sizing: border-box;
 }
 
@@ -6335,7 +6333,7 @@ main.gc-app.platform-hub.is-hw-studio-focus .hw-play-stage:has(> .hw-done) > .hw
     position: relative;
     display: grid;
     place-items: center;
-    width: min(100%, clamp(16rem, 62cqw, 52rem));
+    width: min(100%, clamp(20rem, 60vmin, 50rem));
     max-width: 100%;
     margin: 0;
     flex: 0 1 auto;
@@ -6418,28 +6416,27 @@ main.gc-app.platform-hub.is-hw-studio-focus .hw-play-stage:has(> .hw-done) > .hw
     opacity: 0.92;
 }
 
-.hw-done-ribbon-text {
-    /* Optical center between the arched gold rails (not the SVG AABB). */
-    position: absolute;
-    left: 12%;
-    right: 12%;
-    top: 36%;
-    bottom: 36%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    margin: 0;
-    padding: 0;
-    color: #fff;
-    font-size: clamp(1.15rem, 0.85rem + 2.2cqw + 0.55cqh, 3.1rem);
+/* SVG label is the visual source of truth — geometrically centered on the ribbon face. */
+.hw-done-ribbon-label {
+    fill: #fff;
+    font-family: "M PLUS Rounded 1c", "Hiragino Maru Gothic ProN", "Hiragino Sans", sans-serif;
+    font-size: 54px;
     font-weight: 800;
-    letter-spacing: clamp(0.02em, 0.04em + 0.15cqw, 0.08em);
-    line-height: 1;
-    text-align: center;
-    white-space: nowrap;
-    max-width: 100%;
+    letter-spacing: 0.04em;
+    paint-order: stroke fill;
+}
+
+/* Screen-reader / a11y mirror; keep out of the visual layout. */
+.hw-done-ribbon-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
     overflow: hidden;
-    text-overflow: clip;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
     pointer-events: none;
 }
 
@@ -6453,7 +6450,7 @@ main.gc-app.platform-hub.is-hw-studio-focus .hw-play-stage:has(> .hw-done) > .hw
     margin: 0;
     padding-inline: 0.35rem;
     color: var(--hw-done-ink);
-    font-size: clamp(1rem, 0.85rem + 1cqw + 0.3cqh, 1.7rem);
+    font-size: clamp(1rem, 0.85rem + 1cqw + 0.3vh, 1.7rem);
     font-weight: 800;
     line-height: 1.35;
     text-align: center;
@@ -6492,7 +6489,7 @@ main.gc-app.platform-hub.is-hw-studio-focus .hw-play-stage:has(> .hw-done) > .hw
     flex-direction: column;
     box-sizing: border-box;
     min-width: 0;
-    min-height: clamp(6.5rem, 18cqh, 12rem);
+    min-height: clamp(6.5rem, 18vh, 12rem);
     border-radius: 18px;
     background: #FFFCF6;
     border: 1.5px solid #E8DFCF;
@@ -6571,7 +6568,7 @@ header.hw-done-stat-head,
     justify-content: center;
     gap: 0.35rem;
     margin: 0;
-    font-size: clamp(1.7rem, 1.2rem + 2cqw + 0.8cqh, 3rem);
+    font-size: clamp(1.7rem, 1.2rem + 2cqw + 0.8vh, 3rem);
     font-weight: 800;
     line-height: 1.05;
     font-variant-numeric: tabular-nums;
@@ -6655,7 +6652,7 @@ header.hw-done-stat-head,
 .hw-done-actions {
     display: grid;
     justify-items: center;
-    gap: clamp(0.55rem, 1.6cqh, 0.9rem);
+    gap: clamp(0.55rem, 1.6vh, 0.9rem);
     width: 100%;
     margin-top: 0;
     text-align: center;
@@ -6672,9 +6669,9 @@ header.hw-done-stat-head,
     justify-content: center;
     gap: 0.45rem;
     width: 100%;
-    min-height: clamp(3.2rem, 7.5cqh, 4rem);
+    min-height: clamp(3.2rem, 7.5vh, 4rem);
     margin: 0;
-    padding: clamp(0.7rem, 1.6cqh, 0.95rem) 1.25rem;
+    padding: clamp(0.7rem, 1.6vh, 0.95rem) 1.25rem;
     border: 0;
     border-radius: 15px;
     border-bottom: 4px solid #A92B28;
@@ -6844,42 +6841,12 @@ header.hw-done-stat-head,
     to { opacity: 1; transform: none; }
 }
 
-/* Zoom / short-viewport: container queries track CSS size under browser zoom. */
-@container hw-done (max-height: 700px) {
-    .hw-done-main {
-        justify-content: center;
-        gap: 0.45rem;
-        padding-block: 0.2rem;
-    }
-
-    .hw-done-stat { min-height: 6.25rem; }
-    .hw-done-fly { top: 16%; width: clamp(5rem, 18cqh, 8.5rem); }
-    .hw-done-peek { width: clamp(10rem, 32cqh, 16rem); bottom: -2rem; }
-}
-
-@container hw-done (max-height: 560px) {
-    .hw-done-fly { display: none; }
-    .hw-done-peek { width: clamp(9rem, 28cqh, 13rem); opacity: 0.9; }
-    .hw-done-stat { min-height: 5.5rem; }
-    .hw-done-ribbon-text { font-size: clamp(1.1rem, 4.5cqw, 1.55rem); }
-    .hw-done-encourage { font-size: 1rem; }
-    .hw-done-cta { min-height: 3rem; padding-block: 0.65rem; }
-    .hw-done-again { min-height: 2.75rem; }
-}
-
-@container hw-done (max-height: 440px) {
-    .hw-done-peek { display: none; }
-    .hw-done-clouds { height: 5rem; }
-    .hw-done-stats { gap: 0.55rem; }
-    .hw-done-stat { min-height: 0; }
-}
-
 @container hw-done (max-width: 520px) {
     .hw-done-fly { display: none; }
     .hw-done-peek { display: none; }
     .hw-done-stats { grid-template-columns: 1fr; }
-    .hw-done-ribbon-text {
-        font-size: clamp(1.05rem, 5cqw, 1.4rem);
+    .hw-done-ribbon-label {
+        font-size: 40px;
         letter-spacing: 0.04em;
     }
 }
@@ -6903,22 +6870,34 @@ header.hw-done-stat-head,
 @media (max-height: 720px) {
     .hw-done-main {
         justify-content: center;
-        gap: clamp(0.3rem, 1.2cqh, 0.65rem);
+        gap: clamp(0.3rem, 1.2vh, 0.65rem);
         padding-block: 0.25rem;
     }
-    .hw-done-stat { min-height: clamp(5.75rem, 16cqh, 8rem); }
-    .hw-done-fly { top: 18%; width: clamp(5.5rem, 14cqh, 9rem); }
-    .hw-done-peek { width: clamp(11rem, 34cqh, 18rem); bottom: -2.5rem; }
+    .hw-done-stat { min-height: clamp(5.75rem, 16vh, 8rem); }
+    .hw-done-fly { top: 18%; width: clamp(5.5rem, 14vh, 9rem); }
+    .hw-done-peek { width: clamp(11rem, 34vh, 18rem); bottom: -2.5rem; }
 }
 
 @media (max-height: 560px) {
     .hw-done-fly { display: none; }
-    .hw-done-peek { opacity: 0.85; }
-    .hw-done-workspace { min-height: 0; align-items: flex-start; }
+    .hw-done-peek { opacity: 0.85; width: clamp(9rem, 28vh, 13rem); }
+    .hw-done-stat { min-height: 5.5rem; }
+    .hw-done-ribbon-label { font-size: 42px; }
+    .hw-done-encourage { font-size: 1rem; }
+    .hw-done-cta { min-height: 3rem; padding-block: 0.65rem; }
+    .hw-done-again { min-height: 2.75rem; }
+}
+
+@media (max-height: 440px) {
+    .hw-done-peek { display: none; }
+    .hw-done-clouds { height: 5rem; }
+    .hw-done-stats { gap: 0.55rem; }
+    .hw-done-stat { min-height: 0; }
+    .hw-done-workspace { align-items: flex-start; }
 }
 
 @media (max-width: 560px) {
-    .hw-done {
+    .hw-done-workspace {
         padding-inline: 0.85rem;
     }
 
@@ -6935,11 +6914,9 @@ header.hw-done-stat-head,
         gap: 0.85rem;
     }
 
-    .hw-done-ribbon-text {
-        top: 36%;
-        bottom: 36%;
-        font-size: clamp(1.25rem, 5.2vw, 1.55rem);
-        letter-spacing: 0.05em;
+    .hw-done-ribbon-label {
+        font-size: 40px;
+        letter-spacing: 0.04em;
     }
 
     .hw-done-encourage {
