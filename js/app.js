@@ -5,11 +5,11 @@ import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from
 import { getFirestore, doc, getDoc } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-firestore.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-app.js";
 import { renderPlatformPanel } from "./platform-booking.js?v=20261106-cal";
-import { renderSchoolPanel, renderReport, stopNotificationWatch, watchNotifications } from "./platform-school.js?v=20261129-immersive10";
+import { renderSchoolPanel, renderReport, stopNotificationWatch, watchNotifications } from "./platform-school.js?v=20261129-bleed11";
 import { renderHome } from "./platform-home.js?v=20261128-loading";
 import { classIdFromHash, consumeOpenReport, rememberClass, teachLabActive } from "./teacher-context.js?v=20261106-teacher";
 import { preloadHomeworkSfx, setSfxEnabled, sfxEnabled } from "./homework-sfx.js?v=20261031-hw-voicefix";
-import { showHubLoading, hideHubLoading, withHubLoading } from "./hub-loading.js?v=20261129-immersive10";
+import { showHubLoading, hideHubLoading, withHubLoading } from "./hub-loading.js?v=20261129-bleed11";
 
 const firebaseConfig = {
   apiKey: "AIzaSyD4QAYLn2KBxAZ6HZNpzlHS4aNZE9KwAtQ",
@@ -315,7 +315,7 @@ document.addEventListener("click", (event) => {
                 /* ignore */
             }
         };
-        const { mountHomeworkHub } = await import('./homework-library.js?v=20261129-immersive10');
+        const { mountHomeworkHub } = await import('./homework-library.js?v=20261129-bleed11');
         const labCall = async (name, data) => {
             if (name === 'saveHomeworkPack') {
                 const id = data.id || `lab${packs.size + 1}`;

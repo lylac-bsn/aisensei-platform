@@ -669,21 +669,21 @@ export async function mountHomeworkPlayer(root, options) {
     done.className = `hw-play hw-done${celebrate ? " is-celebrate" : ""}`;
     const laurel = `<span class="hw-done-laurel" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 20c-4.2-1.6-7-4.8-7-9.2C5 5.6 8.2 3 12 3c3.8 0 7 2.6 7 7.8 0 4.4-2.8 7.6-7 9.2Z" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 20c-1.6-3.2-1.8-6.4-.6-9.6M12 20c1.6-3.2 1.8-6.4.6-9.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span>`;
     done.innerHTML = `
+      <div class="hw-done-decor" aria-hidden="true">
+        <span class="hw-done-rays"></span>
+        <div class="hw-done-clouds"></div>
+        <img class="hw-done-fly" src="images/learny-celebration-fly.png" alt="" width="220" height="220" decoding="async">
+          <img class="hw-done-peek" src="images/learny-celebration-peek.png?v=20261129-bleed11" alt="" width="492" height="390" decoding="async">
+        <span class="hw-done-spark hw-done-spark-a"></span>
+        <span class="hw-done-spark hw-done-spark-b"></span>
+        <span class="hw-done-spark hw-done-spark-c"></span>
+        <span class="hw-done-spark hw-done-spark-d"></span>
+        <span class="hw-done-spark hw-done-spark-e"></span>
+        <span class="hw-done-spark hw-done-spark-f"></span>
+      </div>
       <div class="hw-done-workspace">
-        <div class="hw-done-decor" aria-hidden="true">
-          <div class="hw-done-clouds"></div>
-          <img class="hw-done-fly" src="images/learny-celebration-fly.png" alt="" width="220" height="220" decoding="async">
-          <img class="hw-done-peek" src="images/learny-celebration-peek.png" alt="" width="420" height="280" decoding="async">
-          <span class="hw-done-spark hw-done-spark-a"></span>
-          <span class="hw-done-spark hw-done-spark-b"></span>
-          <span class="hw-done-spark hw-done-spark-c"></span>
-          <span class="hw-done-spark hw-done-spark-d"></span>
-          <span class="hw-done-spark hw-done-spark-e"></span>
-          <span class="hw-done-spark hw-done-spark-f"></span>
-        </div>
         <div class="hw-done-main">
           <div class="hw-done-ribbon-wrap">
-            <span class="hw-done-ribbon-rays"></span>
             <div class="hw-done-ribbon" role="heading" aria-level="2">
               <svg class="hw-done-ribbon-art" viewBox="0 0 640 180" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
                 <path class="hw-done-ribbon-tail" d="M30 34h52v112H30l24-56Z"/>
@@ -693,7 +693,6 @@ export async function mountHomeworkPlayer(root, options) {
                 <path class="hw-done-ribbon-gold is-thin" d="M110 54c70-6 140-9 210-9s140 3 210 9"/>
                 <path class="hw-done-ribbon-gold" d="M98 134c74-7 148-10 222-10s148 3 222 10"/>
                 <path class="hw-done-ribbon-gold is-thin" d="M110 126c70-6 140-9 210-9s140 3 210 9"/>
-                <text class="hw-done-ribbon-label" x="320" y="97" text-anchor="middle" dominant-baseline="central">クエストクリア！</text>
               </svg>
               <span class="hw-done-ribbon-text">クエストクリア！</span>
             </div>
@@ -710,7 +709,7 @@ export async function mountHomeworkPlayer(root, options) {
             <article class="hw-done-stat is-stars">
               <header class="hw-done-stat-head"><span class="hw-done-stat-ico" aria-hidden="true">${PLAY_ICON.star}</span>あつめたスター</header>
               <div class="hw-done-stat-body">
-                <p class="hw-done-stat-value"><span class="hw-done-stat-star" aria-hidden="true">${PLAY_ICON.star}</span>${finalStars}</p>
+                <p class="hw-done-stat-value"><span class="hw-done-stat-star" aria-hidden="true">${PLAY_ICON.star}</span><span class="hw-done-stat-num">${finalStars}</span><span class="hw-done-stat-star is-spacer" aria-hidden="true">${PLAY_ICON.star}</span></p>
                 <p class="hw-done-stat-foot">スター</p>
               </div>
             </article>

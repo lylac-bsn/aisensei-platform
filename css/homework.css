@@ -4823,12 +4823,24 @@ body.hw-drawer-open { overflow: hidden; }
     }
 }
 
-/* Full-bleed play surface across the homework/reports content area. */
+/*
+ * Full-bleed play / results surface — kill dashboard page padding.
+ * Keep selectors free of nested :has() so the whole rule isn't dropped.
+ */
 .gc-workspace:has(.hw-play),
 .gc-workspace:has(.hw-done),
 .gc-workspace:has(.hw-play-stage:not([hidden])),
-.gc-workspace:has(.gc-learn-hub.is-playing) {
-    padding: 0;
+.gc-workspace:has(.gc-learn-hub.is-playing),
+main.gc-app.platform-hub .gc-workspace:has(.hw-play),
+main.gc-app.platform-hub .gc-workspace:has(.hw-done),
+main.gc-app.platform-hub .gc-workspace:has(.hw-play-stage:not([hidden])),
+main.gc-app.platform-hub .gc-workspace:has(.gc-learn-hub.is-playing),
+main.gc-app.platform-hub.is-hw-studio-focus .gc-workspace:has(.hw-play),
+main.gc-app.platform-hub.is-hw-studio-focus .gc-workspace:has(.hw-done),
+main.gc-app.platform-hub.is-hw-studio-focus .gc-workspace:has(.hw-play-stage:not([hidden])),
+main.gc-app.platform-hub.is-hw-studio-focus .gc-workspace:has(.gc-learn-hub.is-playing) {
+    padding: 0 !important;
+    overflow: hidden;
 }
 
 .gc-workspace:has(.hw-play) > #hub-panel,
@@ -4869,23 +4881,16 @@ body.hw-drawer-open { overflow: hidden; }
 }
 
 /* Stretch the hub panel → stage → done surface so immersive results fill the workspace. */
-.gc-workspace:has(.hw-done),
-.gc-workspace:has(.hw-play-stage:has(> .hw-done)),
-.gc-workspace:has(.gc-learn-hub.is-playing:has(.hw-done)) {
+.gc-workspace:has(.hw-done) {
     display: flex;
     flex-direction: column;
-    overflow-x: hidden;
-    overflow-y: auto;
+    overflow: hidden;
 }
 
 .gc-workspace:has(.hw-done) > #hub-panel,
 .gc-workspace:has(.hw-done) > #hub-panel-platform,
-.gc-workspace:has(.hw-play-stage:has(> .hw-done)) > #hub-panel,
-.gc-workspace:has(.hw-play-stage:has(> .hw-done)) > #hub-panel-platform,
 #hub-panel:has(.hw-done),
-#hub-panel:has(.hw-play-stage:has(> .hw-done)),
 #hub-panel-platform:has(.hw-done),
-#hub-panel-platform:has(.hw-play-stage:has(> .hw-done)),
 .gc-learn-hub.is-playing:has(.hw-done),
 .gc-learn-play:has(.hw-done),
 .hw-play-stage:has(> .hw-done) {
@@ -4895,20 +4900,21 @@ body.hw-drawer-open { overflow: hidden; }
     width: 100% !important;
     max-width: none !important;
     min-width: 0;
-    min-height: calc(100dvh - 5.5rem);
-    height: auto;
+    min-height: max(100%, calc(100dvh - 5.5rem));
+    height: 100%;
     margin: 0;
+    padding: 0;
 }
 
 /* Library/studio roots that wrap the play stage also need to stretch. */
-#hub-panel:has(.hw-play-stage:has(> .hw-done)) > .hw-play-stage,
-#hub-panel-platform:has(.hw-play-stage:has(> .hw-done)) > .hw-play-stage,
+#hub-panel:has(.hw-done) > .hw-play-stage,
+#hub-panel-platform:has(.hw-done) > .hw-play-stage,
 .gc-learn-play:has(.hw-done) {
     display: flex;
     flex-direction: column;
     flex: 1 1 auto;
-    min-height: calc(100dvh - 5.5rem);
-    height: auto;
+    min-height: max(100%, calc(100dvh - 5.5rem));
+    height: 100%;
     width: 100%;
 }
 
@@ -4919,7 +4925,7 @@ main.gc-app.platform-hub.is-hw-focus .gc-learn-play:has(.hw-play),
 main.gc-app.platform-hub.is-hw-focus .gc-learn-play:has(.hw-done),
 main.gc-app.platform-hub.is-hw-focus .hw-play-stage:has(> .hw-done) {
     min-height: 100dvh;
-    height: auto;
+    height: 100%;
 }
 
 .hw-play-deco {
@@ -6182,25 +6188,30 @@ main.gc-app.platform-hub.is-hw-studio-focus .hw-play.hw-review-intro {
 .hw-play.is-good .hw-live { color: var(--hw-play-good); }
 .hw-play.is-miss .hw-live { color: var(--hw-play-miss); }
 
-/* —— Homework results / quest clear —— */
+/* —— Homework results / quest clear ——
+ * Layer A: .hw-done          — full-bleed workspace surface
+ * Layer B: .hw-done-decor    — absolute inset 0 decoration (glow, owls)
+ * Layer C: .hw-done-workspace → .hw-done-main — centered functional content
+ */
 .hw-play.hw-done,
 .hw-done {
     --hw-done-cream: #F6F1E6;
     --hw-done-ink: #302924;
     --hw-done-chrome: 5.5rem;
     box-sizing: border-box;
-    /* Relative + min-height: never collapse if a parent height chain is incomplete. */
     position: relative;
     display: flex;
     flex-direction: column;
     flex: 1 1 auto;
+    align-self: stretch;
     width: 100%;
-    height: auto;
-    min-height: calc(100dvh - var(--hw-done-chrome));
+    height: 100%;
+    min-height: max(100%, calc(100dvh - var(--hw-done-chrome)));
     margin: 0;
     padding: 0;
     text-align: center;
     background: var(--hw-done-cream);
+    /* Clip decor only at the real workspace edge (after shell padding is removed). */
     overflow: hidden;
     overscroll-behavior: contain;
     container-type: inline-size;
@@ -6210,12 +6221,14 @@ main.gc-app.platform-hub.is-hw-studio-focus .hw-play.hw-review-intro {
 main.gc-app.platform-hub.is-hw-focus .hw-done {
     --hw-done-chrome: 0rem;
     min-height: 100dvh;
+    height: 100%;
 }
 
 main.gc-app.platform-hub.is-hw-studio-focus .hw-done,
 .hw-play-stage:has(> .hw-done) > .hw-done,
 .gc-learn-play:has(.hw-done) > .hw-done {
-    min-height: calc(100dvh - 5.5rem);
+    min-height: max(100%, calc(100dvh - 5.5rem));
+    height: 100%;
 }
 
 .hw-play-stage:has(> .hw-done) {
@@ -6223,38 +6236,20 @@ main.gc-app.platform-hub.is-hw-studio-focus .hw-done,
     display: flex;
     flex-direction: column;
     flex: 1 1 auto;
-    min-height: calc(100dvh - 5.5rem);
-    height: auto;
+    align-self: stretch;
+    min-height: max(100%, calc(100dvh - 5.5rem));
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
 }
 
 main.gc-app.platform-hub.is-hw-studio-focus .hw-play-stage:has(> .hw-done) {
-    min-height: calc(100dvh - 5.5rem);
-    height: auto;
+    min-height: max(100%, calc(100dvh - 5.5rem));
+    height: 100%;
 }
 
-.hw-done-workspace {
-    position: relative;
-    z-index: 0;
-    display: flex;
-    flex: 1 1 auto;
-    align-items: center;
-    justify-content: center;
-    width: 100%;
-    max-width: none;
-    min-height: calc(100dvh - var(--hw-done-chrome, 5.5rem));
-    height: auto;
-    margin: 0;
-    padding: clamp(0.4rem, 1.5vmin, 1rem) clamp(0.55rem, 2vmin, 1.25rem);
-    overflow-x: hidden;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    box-sizing: border-box;
-}
-
-main.gc-app.platform-hub.is-hw-focus .hw-done-workspace {
-    min-height: 100dvh;
-}
-
+/* Layer B — full-bleed decorative layer (sibling of content, not inside it). */
 .hw-done-decor {
     position: absolute;
     inset: 0;
@@ -6263,17 +6258,28 @@ main.gc-app.platform-hub.is-hw-focus .hw-done-workspace {
     pointer-events: none;
 }
 
+/* Subtle golden wash only — cream stays dominant (~6% peak opacity). */
+.hw-done-rays {
+    position: absolute;
+    inset: 0;
+    background:
+        radial-gradient(ellipse 55% 45% at 50% 38%, rgba(243, 198, 93, 0.07) 0%, rgba(243, 198, 93, 0) 70%);
+    opacity: 1;
+    pointer-events: none;
+    z-index: 0;
+}
+
 .hw-done-clouds {
     position: absolute;
     left: -4%;
     right: -4%;
-    bottom: -6%;
-    height: min(28%, 14rem);
+    bottom: 0;
+    height: min(28%, 12rem);
     background:
-        radial-gradient(ellipse 42% 70% at 12% 70%, rgba(255, 236, 210, 0.95) 0%, transparent 70%),
-        radial-gradient(ellipse 48% 80% at 78% 78%, rgba(255, 228, 196, 0.9) 0%, transparent 72%),
-        radial-gradient(ellipse 36% 65% at 48% 95%, rgba(255, 242, 222, 0.85) 0%, transparent 70%);
-    opacity: 0.9;
+        radial-gradient(ellipse 40% 70% at 14% 80%, rgba(255, 248, 236, 0.55) 0%, transparent 72%),
+        radial-gradient(ellipse 44% 75% at 82% 85%, rgba(255, 246, 232, 0.45) 0%, transparent 74%);
+    opacity: 0.7;
+    z-index: 1;
 }
 
 .hw-done-fly {
@@ -6285,18 +6291,56 @@ main.gc-app.platform-hub.is-hw-focus .hw-done-workspace {
     object-fit: contain;
     transform-origin: center center;
     filter: drop-shadow(0 8px 16px rgba(53, 37, 33, 0.12));
+    z-index: 1;
 }
 
+/*
+ * Peek owl — anchored to the workspace corner.
+ * Keep the PNG’s designed crop, but do not push it further off-screen
+ * (negative bottom/right was hiding most of the character).
+ */
 .hw-done-peek {
     position: absolute;
-    right: clamp(-2.5rem, -2vw, 0rem);
-    bottom: clamp(-2rem, -2.5vh, 0rem);
-    width: clamp(12rem, min(30vw, 40vh), 28rem);
+    right: 0;
+    bottom: 0;
+    width: clamp(17rem, min(38vw, 50vh), 34rem);
+    max-width: 54%;
+    max-height: min(64%, 32rem);
     height: auto;
     object-fit: contain;
     object-position: right bottom;
-    transform-origin: 85% 90%;
+    transform-origin: 100% 100%;
     filter: drop-shadow(0 10px 22px rgba(53, 37, 33, 0.14));
+    z-index: 1;
+}
+
+/* Layer C — centered functional content; never constrains Layer B. */
+.hw-done-workspace {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    max-width: none;
+    min-height: 0;
+    height: 100%;
+    margin: 0;
+    padding: clamp(0.75rem, 2vmin, 1.25rem) clamp(0.85rem, 2.5vmin, 1.5rem);
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    box-sizing: border-box;
+    pointer-events: none;
+}
+
+.hw-done-workspace > * {
+    pointer-events: auto;
+}
+
+main.gc-app.platform-hub.is-hw-focus .hw-done-workspace {
+    min-height: 100%;
 }
 
 .hw-done-spark {
@@ -6347,42 +6391,6 @@ main.gc-app.platform-hub.is-hw-focus .hw-done-workspace {
     flex: 0 1 auto;
 }
 
-.hw-done-ribbon-rays {
-    position: absolute;
-    inset: -35% -18%;
-    background:
-        radial-gradient(ellipse at center, rgba(243, 198, 93, 0.28) 0%, rgba(243, 198, 93, 0) 58%),
-        conic-gradient(from 0deg at 50% 50%,
-            rgba(243, 198, 93, 0) 0deg,
-            rgba(243, 198, 93, 0.2) 7deg,
-            rgba(243, 198, 93, 0) 14deg,
-            rgba(243, 198, 93, 0) 45deg,
-            rgba(243, 198, 93, 0.18) 52deg,
-            rgba(243, 198, 93, 0) 59deg,
-            rgba(243, 198, 93, 0) 90deg,
-            rgba(243, 198, 93, 0.2) 97deg,
-            rgba(243, 198, 93, 0) 104deg,
-            rgba(243, 198, 93, 0) 135deg,
-            rgba(243, 198, 93, 0.18) 142deg,
-            rgba(243, 198, 93, 0) 149deg,
-            rgba(243, 198, 93, 0) 180deg,
-            rgba(243, 198, 93, 0.2) 187deg,
-            rgba(243, 198, 93, 0) 194deg,
-            rgba(243, 198, 93, 0) 225deg,
-            rgba(243, 198, 93, 0.18) 232deg,
-            rgba(243, 198, 93, 0) 239deg,
-            rgba(243, 198, 93, 0) 270deg,
-            rgba(243, 198, 93, 0.2) 277deg,
-            rgba(243, 198, 93, 0) 284deg,
-            rgba(243, 198, 93, 0) 315deg,
-            rgba(243, 198, 93, 0.18) 322deg,
-            rgba(243, 198, 93, 0) 329deg,
-            rgba(243, 198, 93, 0) 360deg);
-    opacity: 0.75;
-    pointer-events: none;
-    z-index: 0;
-}
-
 .hw-done-ribbon {
     --ribbon: #E53935;
     --ribbon-deep: #B71C1C;
@@ -6424,28 +6432,36 @@ main.gc-app.platform-hub.is-hw-focus .hw-done-workspace {
     opacity: 0.92;
 }
 
-/* SVG label is the visual source of truth — geometrically centered on the ribbon face. */
-.hw-done-ribbon-label {
-    fill: #fff;
-    font-family: "M PLUS Rounded 1c", "Hiragino Maru Gothic ProN", "Hiragino Sans", sans-serif;
-    font-size: 54px;
-    font-weight: 800;
-    letter-spacing: 0.04em;
-    paint-order: stroke fill;
-}
-
-/* Screen-reader / a11y mirror; keep out of the visual layout. */
+/*
+ * Optical center in the arched red band between gold rails.
+ * JP glyph ink sits low in the em-box — pin above geometric mid and
+ * shift the transform up so visible strokes sit between the gold rails.
+ * letter-spacing biases right — nudge left by half the tracking.
+ */
 .hw-done-ribbon-text {
     position: absolute;
-    width: 1px;
-    height: 1px;
+    left: 50%;
+    /* Optical mid between the gold rails. */
+    top: 46%;
+    display: block;
+    width: max-content;
+    max-width: 74%;
+    margin: 0;
     padding: 0;
-    margin: -1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
+    color: #fff;
+    font-size: clamp(1.25rem, 0.95rem + 2.4cqw + 0.4vh, 2.85rem);
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-indent: 0;
+    line-height: 1;
+    text-align: center;
     white-space: nowrap;
-    border: 0;
+    transform: translate(calc(-50% - 0.03em), -50%);
     pointer-events: none;
+}
+
+.hw-done-ribbon-label {
+    display: none;
 }
 
 .hw-done-encourage {
@@ -6518,7 +6534,7 @@ header.hw-done-stat-head,
     gap: 0.35rem 0.4rem;
     width: 100%;
     margin: 0;
-    padding: 0.55rem 0.75rem;
+    padding: 0.6rem 0.75rem;
     border: 0;
     box-shadow: none;
     background: transparent;
@@ -6526,7 +6542,7 @@ header.hw-done-stat-head,
     font-size: clamp(0.88rem, 0.8rem + 0.3vw, 1.05rem);
     font-weight: 800;
     letter-spacing: 0.02em;
-    line-height: 1.2;
+    line-height: 1;
     text-align: center;
     white-space: normal;
 }
@@ -6560,27 +6576,36 @@ header.hw-done-stat-head,
 }
 
 .hw-done-stat-body {
-    display: grid;
-    justify-items: center;
-    align-content: center;
-    gap: 0.2rem;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.25rem;
     flex: 1 1 auto;
-    padding: 0.7rem 0.75rem 0.85rem;
+    padding: 0.75rem;
     background: #FFFCF6;
     text-align: center;
 }
 
 .hw-done-stat-value {
-    display: inline-flex;
+    display: flex;
     align-items: center;
     justify-content: center;
     gap: 0.35rem;
+    width: 100%;
     margin: 0;
     font-size: clamp(1.7rem, 1.2rem + 2cqw + 0.8vh, 3rem);
     font-weight: 800;
     line-height: 1.05;
     font-variant-numeric: tabular-nums;
     text-align: center;
+}
+
+/* Stars value: keep the digit on the card center; star sits to the left. */
+.hw-done-stat.is-stars .hw-done-stat-value {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    column-gap: 0.35rem;
 }
 
 .hw-done-stat.is-correct .hw-done-stat-value { color: #338451; }
@@ -6591,6 +6616,19 @@ header.hw-done-stat-head,
     place-items: center;
     width: 1.55rem;
     height: 1.55rem;
+    justify-self: end;
+}
+
+/* Invisible twin keeps the number on the true horizontal center. */
+.hw-done-stat-star.is-spacer {
+    justify-self: start;
+    visibility: hidden;
+    pointer-events: none;
+}
+
+.hw-done-stat-num {
+    grid-column: 2;
+    justify-self: center;
 }
 
 .hw-done-stat-star svg {
@@ -6603,6 +6641,7 @@ header.hw-done-stat-head,
 
 .hw-done-stat-foot {
     margin: 0;
+    width: 100%;
     color: #81766C;
     font-size: 0.9rem;
     font-weight: 700;
@@ -6777,7 +6816,7 @@ header.hw-done-stat-head,
     animation: hw-done-ribbon-in 0.55s cubic-bezier(0.22, 1.2, 0.36, 1) both;
 }
 
-.hw-done.is-celebrate .hw-done-ribbon-rays {
+.hw-done.is-celebrate .hw-done-rays {
     animation: hw-done-rays-in 0.7s ease both;
 }
 
@@ -6834,8 +6873,8 @@ header.hw-done-stat-head,
 }
 
 @keyframes hw-done-rays-in {
-    from { opacity: 0; transform: scale(0.88); }
-    to { opacity: 0.75; transform: none; }
+    from { opacity: 0; }
+    to { opacity: 1; }
 }
 
 @keyframes hw-done-spark {
@@ -6853,8 +6892,8 @@ header.hw-done-stat-head,
     .hw-done-fly { display: none; }
     .hw-done-peek { display: none; }
     .hw-done-stats { grid-template-columns: 1fr; }
-    .hw-done-ribbon-label {
-        font-size: 40px;
+    .hw-done-ribbon-text {
+        font-size: clamp(1.1rem, 5cqw, 1.45rem);
         letter-spacing: 0.04em;
     }
 }
@@ -6866,7 +6905,7 @@ header.hw-done-stat-head,
 
 @media (max-width: 900px) {
     .hw-done-fly { width: clamp(5.5rem, 11vw, 8rem); left: 0.15rem; }
-    .hw-done-peek { width: clamp(11rem, 26vw, 16rem); right: -2.5rem; }
+    .hw-done-peek { width: clamp(11rem, 26vw, 16rem); }
 }
 
 @media (max-width: 760px) {
@@ -6883,14 +6922,14 @@ header.hw-done-stat-head,
     }
     .hw-done-stat { min-height: clamp(5.75rem, 16vh, 8rem); }
     .hw-done-fly { top: 18%; width: clamp(5.5rem, 14vh, 9rem); }
-    .hw-done-peek { width: clamp(11rem, 34vh, 18rem); bottom: -2.5rem; }
+    .hw-done-peek { width: clamp(11rem, 34vh, 18rem); max-height: min(44%, 16rem); }
 }
 
 @media (max-height: 560px) {
     .hw-done-fly { display: none; }
     .hw-done-peek { opacity: 0.85; width: clamp(9rem, 28vh, 13rem); }
     .hw-done-stat { min-height: 5.5rem; }
-    .hw-done-ribbon-label { font-size: 42px; }
+    .hw-done-ribbon-text { font-size: clamp(1.15rem, 4.5vw, 1.5rem); }
     .hw-done-encourage { font-size: 1rem; }
     .hw-done-cta { min-height: 3rem; padding-block: 0.65rem; }
     .hw-done-again { min-height: 2.75rem; }
@@ -6922,8 +6961,8 @@ header.hw-done-stat-head,
         gap: 0.85rem;
     }
 
-    .hw-done-ribbon-label {
-        font-size: 40px;
+    .hw-done-ribbon-text {
+        font-size: clamp(1.15rem, 5.2vw, 1.5rem);
         letter-spacing: 0.04em;
     }
 
@@ -6955,7 +6994,7 @@ header.hw-done-stat-head,
 
 @media (prefers-reduced-motion: reduce) {
     .hw-done.is-celebrate .hw-done-ribbon,
-    .hw-done.is-celebrate .hw-done-ribbon-rays,
+    .hw-done.is-celebrate .hw-done-rays,
     .hw-done.is-celebrate .hw-done-fly,
     .hw-done.is-celebrate .hw-done-peek,
     .hw-done.is-celebrate .hw-done-encourage,

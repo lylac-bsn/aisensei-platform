@@ -69,6 +69,21 @@ main.gc-app.platform-hub.is-hw-studio-focus .gc-workspace {
     min-width: 0;
 }
 
+/*
+ * Quest-clear / play results must full-bleed the workspace.
+ * Beat .gc-workspace padding and the studio-focus padding-top above.
+ * No nested :has() — nested forms can invalidate the entire rule list.
+ */
+main.gc-app.platform-hub .gc-workspace:has(.hw-done),
+main.gc-app.platform-hub .gc-workspace:has(.hw-play),
+main.gc-app.platform-hub .gc-workspace:has(.gc-learn-hub.is-playing),
+main.gc-app.platform-hub.is-hw-studio-focus .gc-workspace:has(.hw-done),
+main.gc-app.platform-hub.is-hw-studio-focus .gc-workspace:has(.hw-play),
+main.gc-app.platform-hub.is-hw-studio-focus .gc-workspace:has(.gc-learn-hub.is-playing) {
+    padding: 0 !important;
+    overflow: hidden;
+}
+
 main.gc-app.platform-hub.is-hw-studio-focus .gc-workspace > *,
 main.gc-app.platform-hub.is-hw-studio-focus #hub-panel,
 main.gc-app.platform-hub.is-hw-studio-focus #hub-panel-platform,
@@ -6474,6 +6489,14 @@ button.qo-answer:disabled { cursor: default; }
     .qo-launch { width: 100%; margin-left: 0; }
     .qo-launch .gc-primary { flex: 1; }
     .gc-workspace { padding: 1rem; max-width: 100%; }
+    main.gc-app.platform-hub .gc-workspace:has(.hw-done),
+    main.gc-app.platform-hub .gc-workspace:has(.hw-play),
+    main.gc-app.platform-hub .gc-workspace:has(.gc-learn-hub.is-playing),
+    .gc-workspace:has(.hw-done),
+    .gc-workspace:has(.hw-play),
+    .gc-workspace:has(.gc-learn-hub.is-playing) {
+        padding: 0 !important;
+    }
     .gc-workspace > * {
         width: 100%;
         max-width: 100%;
