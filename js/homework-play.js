@@ -693,6 +693,7 @@ export async function mountHomeworkPlayer(root, options) {
                 <path class="hw-done-ribbon-gold is-thin" d="M110 54c70-6 140-9 210-9s140 3 210 9"/>
                 <path class="hw-done-ribbon-gold" d="M98 134c74-7 148-10 222-10s148 3 222 10"/>
                 <path class="hw-done-ribbon-gold is-thin" d="M110 126c70-6 140-9 210-9s140 3 210 9"/>
+                <text class="hw-done-ribbon-label" x="320" y="97" text-anchor="middle" dominant-baseline="central">クエストクリア！</text>
               </svg>
               <span class="hw-done-ribbon-text">クエストクリア！</span>
             </div>

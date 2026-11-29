@@ -2409,7 +2409,7 @@ export async function renderSchoolPanel(root, action) {
   root._confirmLeave = null;
   document.getElementById("platform-hub")?.classList.remove("is-hw-focus");
   try {
-    const { setHomeworkStudioFocus } = await import("./homework-library.js?v=20261129-immersive7");
+    const { setHomeworkStudioFocus } = await import("./homework-library.js?v=20261129-immersive9");
     setHomeworkStudioFocus(false);
   } catch {
     document.getElementById("platform-hub")?.classList.remove("is-hw-studio-focus", "is-hw-chrome-open");
@@ -2446,7 +2446,7 @@ export async function renderSchoolPanel(root, action) {
     return;
   }
   if (action === "assign-homework") {
-    const { mountHomeworkHub } = await import("./homework-library.js?v=20261129-immersive7");
+    const { mountHomeworkHub } = await import("./homework-library.js?v=20261129-immersive9");
     const me = await getDoc(doc(db, "users", uid));
     const role = me.data()?.role || "";
     const openHub = ({ skipResume = false } = {}) => {
@@ -3265,7 +3265,7 @@ function renderQuiz(root, { host, uid }) {
 
 async function playPackHomework(root, assignmentId, uid, extras = {}) {
   const [{ mountHomeworkPlayer }, { gradeAnswer }] = await Promise.all([
-    import("./homework-play.js?v=20261129-immersive7"),
+    import("./homework-play.js?v=20261129-immersive9"),
     import("./homework-engine.js?v=20261113-lesson"),
   ]);
   const db = getFirestore();
