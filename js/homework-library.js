@@ -4,9 +4,9 @@ import { confirmAction } from "./ui-confirm.js?v=20261031-hw-voicefix";
 import { linesForQuestions, syncHomeworkVoiceRemote } from "./homework-voice-bank.js?v=20261128-nofeedback";
 import { unlockHomeworkAudio } from "./homework-audio.js?v=20261128-nofeedback";
 import { homeworkClass, setHomeworkClass } from "./teacher-context.js?v=20261106-teacher";
-import { withHubLoading } from "./hub-loading.js?v=20261129-immersive9";
+import { withHubLoading } from "./hub-loading.js?v=20261129-immersive10";
 
-const CACHE = "20261129-immersive9";
+const CACHE = "20261129-immersive10";
 const RESUME_KEY = "gc-hw-resume";
 const HUB_ACTION_KEY = "gc-hub-action";
 const HISTORY_KIND = "gcHwHub";

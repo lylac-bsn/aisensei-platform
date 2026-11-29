@@ -6,7 +6,7 @@ import {
   gradeAnswer,
   toPublic,
 } from "./homework-engine.js?v=20261113-lesson-english";
-import { mountHomeworkPlayer } from "./homework-play.js?v=20261129-immersive9";
+import { mountHomeworkPlayer } from "./homework-play.js?v=20261129-immersive10";
 import { playPrompt, stopPrompt, unlockHomeworkAudio } from "./homework-audio.js?v=20261128-nofeedback";
 import {
   disconnectHomeworkVoiceSessions,
