@@ -74,6 +74,8 @@ a:focus:not(:focus-visible) {
 
 html {
     font-size: var(--font-size-root);
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
 }
 
 body {
@@ -85,6 +87,7 @@ body {
     line-height: 1.6;
     font-size: var(--text-base);
     min-height: 100vh;
+    min-height: 100dvh;
 }
 
 /* Login page specific background */
@@ -402,7 +405,7 @@ header.app-header .header-tab-switcher .tab-btn:disabled {
    Keep specificity at one class so hub/COllAB headers (header.gc-top, etc.) still win.
    :where() exclusions add zero specificity — list every in-app header that must stay light. */
 header:not(.app-header):where(
-    :not(.gc-top):not(.cb-finish-hero):not(.platform-hub__top):not(.gc-day-head):not(.hw-page-head):not(.hw-lib-hero):not(.gc-inbox-hero):not(.gc-inbox-detail-head):not(.td-work-head):not(.td-cal-bar):not(.td-form-head)
+    :not(.gc-top):not(.cb-finish-hero):not(.platform-hub__top):not(.gc-day-head):not(.hw-page-head):not(.hw-lib-hero):not(.gc-inbox-hero):not(.gc-inbox-detail-head):not(.td-work-head):not(.td-cal-bar):not(.td-form-head):not(.hw-done-stat-head):not(.hw-drawer-head):not(.hw-review-card-head):not(.hw-soft-card-head)
 ) {
     background: linear-gradient(135deg, #D84315 0%, #E64A19 100%);
     color: var(--text-light);

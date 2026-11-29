@@ -7,7 +7,6 @@ test("homework voice lines cover prompts, choices, and tiles", async () => {
     readingMatches,
     isTrivialVoiceLine,
     cacheKey,
-    RETRY_LINES,
   } = await import("../../js/homework-voice-lines.js");
   const lines = linesForQuestions([
     {
@@ -51,9 +50,6 @@ test("homework voice lines cover prompts, choices, and tiles", async () => {
   assert.equal(isTrivialVoiceLine("Fish"), false);
   assert.equal(readingMatches("Fish", "Fi", { finished: false }), false);
   assert.equal(readingMatches("りんご", ""), false);
-  assert.ok(RETRY_LINES.includes("Nice try！もう一度！"));
-  assert.ok(RETRY_LINES.includes("Not that one..."));
-  assert.ok(RETRY_LINES.length >= 4);
 });
 
 test("speechLooksOk rejects quiet and squeal-like buffers", async () => {

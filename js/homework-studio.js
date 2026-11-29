@@ -6,10 +6,17 @@ import {
   gradeAnswer,
   toPublic,
 } from "./homework-engine.js?v=20261113-lesson-english";
-import { mountHomeworkPlayer } from "./homework-play.js?v=20261116-qplay";
-import { playPrompt, stopPrompt, unlockHomeworkAudio } from "./homework-audio.js?v=20261116-qplay";
-import { disconnectHomeworkVoiceSessions, hasHomeworkVoice, hydrateHomeworkVoice, linesForQuestions, prepareHomeworkVoice, syncHomeworkVoiceRemote } from "./homework-voice-bank.js?v=20261115-onebank";
-import { cacheKey, RETRY_LINES } from "./homework-voice-lines.js?v=20261101-tts";
+import { mountHomeworkPlayer } from "./homework-play.js?v=20261129-immersive7";
+import { playPrompt, stopPrompt, unlockHomeworkAudio } from "./homework-audio.js?v=20261128-nofeedback";
+import {
+  disconnectHomeworkVoiceSessions,
+  hasHomeworkVoice,
+  hydrateHomeworkVoice,
+  linesForQuestions,
+  prepareHomeworkVoice,
+  syncHomeworkVoiceRemote,
+} from "./homework-voice-bank.js?v=20261128-nofeedback";
+import { cacheKey } from "./homework-voice-lines.js?v=20261128-nofeedback";
 import { confirmAction } from "./ui-confirm.js?v=20261031-hw-voicefix";
 import { clockLabel, jstKey, jstParts } from "./teacher-context.js?v=20261106-teacher";
 
@@ -19,9 +26,6 @@ const TYPE_LABEL = {
   spelling: "スペリング",
   sentence: "文づくり",
 };
-
-const RETRY_WORD_KEY = "__retry_voice__";
-const RETRY_TAB_LABEL = "間違えた時の音声";
 
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
@@ -40,6 +44,7 @@ function confirmTranslations(rows) {
       <div class="gc-confirm-copy">
         <h3 id="hw-translate-title">日本語を確認</h3>
         <p class="hw-translate-lead">この意味で問題を作ります。ちがうところは直してください。</p>
+        <p class="hw-translate-tip">確認する前に、英語の文法ミスもあわせてチェックしてください。</p>
       </div>
       <div class="hw-translate-list">
         ${rows.map((row, index) => `
@@ -249,14 +254,7 @@ export async function mountTeacherHomework(root, options) {
       if (text) heardLines.add(lineKey(text));
     });
   };
-  /** Retry clips are shared across homework packs — treat ready ones as already confirmed. */
-  const acceptReusableRetryLines = () => {
-    RETRY_LINES.forEach((line) => {
-      const key = lineKey(line);
-      if (retryNeedsRecheck.has(key)) return;
-      if (hasHomeworkVoice(line)) heardLines.add(key);
-    });
-  };
+  const acceptReusableRetryLines = () => {};
   const allLinesHeard = (lines = []) => (
     lines.length > 0 && lines.every((line) => heardLines.has(lineKey(line)))
   );
@@ -276,47 +274,42 @@ export async function mountTeacherHomework(root, options) {
   stage.hidden = true;
   root.append(studio, stage);
 
-  studio.className = "hw-studio hw-switch-shell";
+  studio.className = "hw-studio hw-switch-shell td-app hw-wizard";
   studio.innerHTML = `
     <header class="hw-page-head">
+      ${options.openLibrary ? `<button type="button" class="hw-lib-back hw-lib-back-text" data-hw="library" aria-label="ライブラリに戻る"><span class="hw-lib-back-ico" aria-hidden="true">${ICON.left}</span><span>ライブラリ</span></button>` : ""}
       <div class="hw-page-head-row">
-        ${options.openLibrary ? `<button type="button" class="hw-lib-back" data-hw="library" aria-label="ライブラリにもどる" title="ライブラリにもどる"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6 9 12l6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>` : ""}
         <div class="hw-page-head-copy">
-          <h2><span class="hw-page-head-ico" aria-hidden="true">${ICON.book}</span>授業の英語からつくる</h2>
+          <h2>授業の英語からつくる</h2>
         </div>
         <div class="hw-page-head-actions">
           <button type="button" class="hw-quiet hw-ico-btn hw-head-draft" id="hw-draft" disabled title="マイライブラリに保存。生徒には送られず、他の先生にも公開されません">
-            <span class="hw-btn-ico" aria-hidden="true">${ICON.save}</span>下書き
+            <span class="hw-btn-ico" aria-hidden="true">${ICON.save}</span>下書き保存
           </button>
           <p id="hw-draft-status" class="hw-head-draft-status" hidden role="status" aria-live="polite"></p>
         </div>
       </div>
     </header>
     <nav class="hw-flow-steps" id="hw-flow-steps" aria-label="宿題づくりの手順">
-      <button type="button" class="hw-flow-step is-current" data-flow-goto="build" data-build-phase="create" aria-current="step">
-        <span class="hw-flow-ico" aria-hidden="true">${ICON.pencil}</span>
-        <span class="hw-flow-copy"><strong>つくる</strong></span>
-        <span class="hw-flow-mark" aria-hidden="true"></span>
+      <button type="button" class="hw-flow-step is-current" data-flow-goto="build" data-build-phase="create" data-step-n="1" aria-current="step">
+        <span class="hw-flow-num" aria-hidden="true"><em>1</em><span class="hw-flow-mark"></span></span>
+        <span class="hw-flow-label">つくる</span>
       </button>
-      <button type="button" class="hw-flow-step" data-flow-goto="build" data-build-phase="phrases" data-flow-need="questions">
-        <span class="hw-flow-ico" aria-hidden="true">${ICON.pencil}</span>
-        <span class="hw-flow-copy"><strong>文の確認</strong></span>
-        <span class="hw-flow-mark" aria-hidden="true"></span>
+      <button type="button" class="hw-flow-step" data-flow-goto="build" data-build-phase="phrases" data-flow-need="questions" data-step-n="2">
+        <span class="hw-flow-num" aria-hidden="true"><em>2</em><span class="hw-flow-mark"></span></span>
+        <span class="hw-flow-label">文の確認</span>
       </button>
-      <button type="button" class="hw-flow-step" data-flow-goto="build" data-build-phase="audio" data-flow-need="phrases">
-        <span class="hw-flow-ico" aria-hidden="true">${ICON.speaker}</span>
-        <span class="hw-flow-copy"><strong>音声の確認</strong></span>
-        <span class="hw-flow-mark" aria-hidden="true"></span>
+      <button type="button" class="hw-flow-step" data-flow-goto="build" data-build-phase="audio" data-flow-need="phrases" data-step-n="3">
+        <span class="hw-flow-num" aria-hidden="true"><em>3</em><span class="hw-flow-mark"></span></span>
+        <span class="hw-flow-label">音声の確認</span>
       </button>
-      <button type="button" class="hw-flow-step" data-flow-goto="assign" data-flow-need="ready">
-        <span class="hw-flow-ico" aria-hidden="true">${ICON.users}</span>
-        <span class="hw-flow-copy"><strong>配信設定</strong></span>
-        <span class="hw-flow-mark" aria-hidden="true"></span>
+      <button type="button" class="hw-flow-step" data-flow-goto="assign" data-flow-need="ready" data-step-n="4">
+        <span class="hw-flow-num" aria-hidden="true"><em>4</em><span class="hw-flow-mark"></span></span>
+        <span class="hw-flow-label">配信設定</span>
       </button>
-      <button type="button" class="hw-flow-step" data-flow-goto="confirm" data-flow-need="ready">
-        <span class="hw-flow-ico" aria-hidden="true">${ICON.send}</span>
-        <span class="hw-flow-copy"><strong>送信</strong></span>
-        <span class="hw-flow-mark" aria-hidden="true"></span>
+      <button type="button" class="hw-flow-step" data-flow-goto="confirm" data-flow-need="ready" data-step-n="5">
+        <span class="hw-flow-num" aria-hidden="true"><em>5</em><span class="hw-flow-mark"></span></span>
+        <span class="hw-flow-label">送信</span>
       </button>
     </nav>
     <div class="hw-layout" id="hw-build-layout">
@@ -336,6 +329,46 @@ export async function mountTeacherHomework(root, options) {
             </label>
             </div>
           </div>
+          <div class="hw-type-picker" aria-labelledby="hw-sec-types">
+            <div class="hw-section-head hw-type-picker-head">
+              <h3 id="hw-sec-types"><span class="hw-sec-ico" aria-hidden="true">${ICON.grid}</span>問題の種類</h3>
+              <p>入れる問題タイプを選びます。オフにした種類はつくられません。</p>
+            </div>
+            <div class="hw-type-toggles" role="group" aria-label="問題の種類">
+              <label class="hw-type-toggle is-mcq">
+                <span class="hw-type-toggle-copy">
+                  <strong>4択</strong>
+                  <small>まちがい選択肢から選ぶ</small>
+                </span>
+                <input type="checkbox" name="hw-type" value="multipleChoice" checked data-hw-type="multipleChoice" aria-label="4択を含める">
+                <span class="hw-type-switch" aria-hidden="true"><span class="hw-type-switch-knob"></span></span>
+              </label>
+              <label class="hw-type-toggle is-match">
+                <span class="hw-type-toggle-copy">
+                  <strong>線つなぎ</strong>
+                  <small>日本語と英語をつなぐ</small>
+                </span>
+                <input type="checkbox" name="hw-type" value="matching" checked data-hw-type="matching" aria-label="線つなぎを含める">
+                <span class="hw-type-switch" aria-hidden="true"><span class="hw-type-switch-knob"></span></span>
+              </label>
+              <label class="hw-type-toggle is-spell">
+                <span class="hw-type-toggle-copy">
+                  <strong>スペリング</strong>
+                  <small>文字をうめて書く</small>
+                </span>
+                <input type="checkbox" name="hw-type" value="spelling" checked data-hw-type="spelling" aria-label="スペリングを含める">
+                <span class="hw-type-switch" aria-hidden="true"><span class="hw-type-switch-knob"></span></span>
+              </label>
+              <label class="hw-type-toggle is-sentence">
+                <span class="hw-type-toggle-copy">
+                  <strong>文づくり</strong>
+                  <small>単語をならべて文にする</small>
+                </span>
+                <input type="checkbox" name="hw-type" value="sentence" checked data-hw-type="sentence" aria-label="文づくりを含める">
+                <span class="hw-type-switch" aria-hidden="true"><span class="hw-type-switch-knob"></span></span>
+              </label>
+            </div>
+          </div>
         </section>
 
         <section class="hw-section" aria-labelledby="hw-sec-lesson">
@@ -343,27 +376,13 @@ export async function mountTeacherHomework(root, options) {
             <h3 id="hw-sec-lesson"><span class="hw-sec-ico" aria-hidden="true">${ICON.paste}</span>授業の英語</h3>
             <p>英語の単語や文を1行ずつ入れてください。日本語と問題は下書きになります。</p>
           </div>
-          <textarea id="hw-lesson-text" rows="8" placeholder="I need wood.&#10;Wait for me.&#10;Where are you?&#10;I found iron." aria-label="授業の英語"></textarea>
+          <textarea id="hw-lesson-text" rows="5" placeholder="I need wood.&#10;Wait for me.&#10;Where are you?&#10;I found iron." aria-label="授業の英語"></textarea>
           <p id="hw-lesson-status" class="hw-help" hidden role="status"></p>
           <div class="hw-actions hw-actions-foot">
             <button type="button" class="hw-primary hw-ico-btn" id="hw-lesson-apply"><span class="hw-btn-ico" aria-hidden="true">${ICON.sparkle}</span>問題をつくる</button>
           </div>
         </section>
 
-        <section class="hw-section hw-options-section" aria-labelledby="hw-sec-options">
-          <div class="hw-section-head">
-            <h3 id="hw-sec-options"><span class="hw-sec-ico" aria-hidden="true">${ICON.sliders}</span>公開</h3>
-          </div>
-          <div class="hw-option-grid">
-            <label class="hw-option-card" for="hw-published">
-              <span class="hw-option-kicker">公開</span>
-              <span class="hw-option-row">
-                <input id="hw-published" type="checkbox">
-                <span class="hw-option-text">他の先生にも公開（完成して送信するときだけ）</span>
-              </span>
-            </label>
-          </div>
-        </section>
       </form>
 
       <aside class="hw-sidepane" aria-label="つくった問題">
@@ -379,18 +398,6 @@ export async function mountTeacherHomework(root, options) {
             <p class="hw-voice-panel-now" id="hw-voice-now" hidden></p>
             <p class="hw-voice-panel-note" id="hw-voice-panel-note">生成のあいだに、すでにできている音声をきいて確認できます。おかしいものは「作り直し」でキューに入れます。</p>
           </div>
-          <div class="hw-actions hw-toolbar">
-            <p class="hw-toolbar-lead" id="hw-toolbar-lead">問題文と答えを確認してください。</p>
-            <div class="hw-toolbar-actions" id="hw-toolbar-actions">
-              <button type="button" class="hw-quiet hw-preview-btn hw-ico-btn" id="hw-preview"><span class="hw-preview-ico" aria-hidden="true">${ICON.eye}</span><span class="hw-preview-label">生徒画面</span></button>
-              <button type="button" class="hw-primary hw-ico-btn" id="hw-make-voice">
-                <span class="hw-btn-ico" data-make-voice-ico aria-hidden="true">${ICON.checkCircle}</span>
-                <span class="hw-make-voice-label">文の確認完了</span>
-                <span class="hw-make-voice-help" hidden title="">${ICON.help}</span>
-              </button>
-              <button type="button" class="hw-primary" id="hw-goto-assign" hidden>次へ</button>
-            </div>
-          </div>
         </div>
         <div id="hw-empty" class="hw-empty">
           <strong>まだ問題がありません</strong>
@@ -398,8 +405,13 @@ export async function mountTeacherHomework(root, options) {
         </div>
         <div id="hw-review" class="hw-review" hidden>
           <div class="hw-word-bar" id="hw-word-bar" hidden>
-            <p class="hw-word-bar-label">種類</p>
-            <div id="hw-word-tabs" class="hw-word-tabs" role="tablist" aria-label="問題の種類"></div>
+            <div class="hw-word-bar-top">
+              <div class="hw-word-bar-kinds" id="hw-word-bar-kinds">
+                <p class="hw-word-bar-label">種類</p>
+                <div id="hw-word-tabs" class="hw-word-tabs" role="tablist" aria-label="問題の種類"></div>
+              </div>
+              <button type="button" class="hw-quiet hw-preview-btn hw-ico-btn" id="hw-preview"><span class="hw-btn-ico hw-preview-ico" aria-hidden="true">${ICON.eye}</span><span class="hw-preview-label">生徒画面</span></button>
+            </div>
             <div class="hw-word-subfilters">
               <p class="hw-word-bar-label" id="hw-word-filter-label">フィルタ</p>
               <div class="hw-word-filter-row">
@@ -418,68 +430,89 @@ export async function mountTeacherHomework(root, options) {
     </div>
 
     <section class="hw-flow-panel" id="hw-flow-assign" hidden>
-      <div class="hw-flow-card hw-assign-card">
-        <div class="hw-section-head">
-          <h3><span class="hw-sec-ico" aria-hidden="true">${ICON.users}</span>③ クラスと期日</h3>
-          <p class="hw-section-hint">今日以降のクラスと提出期日を選んでください</p>
-        </div>
-        <div class="hw-assign-grid">
-          <div class="hw-assign-pane">
-            <div class="hw-assign-pane-head">
-              <h4>クラス</h4>
-              <p id="hw-class-scope-note">あなたの担当クラス · 今日以降</p>
-            </div>
-            <div class="hw-class-tools">
-              <label class="hw-class-search">
-                <span class="visually-hidden">クラスを検索</span>
-                <input id="hw-class-search" type="search" placeholder="クラス名や日付で検索" autocomplete="off" enterkeyhint="search">
-              </label>
-              <div class="hw-class-scope" id="hw-class-scope" hidden>
-                <button type="button" data-class-scope="mine" aria-pressed="true">自分のクラス</button>
-                <button type="button" data-class-scope="all" aria-pressed="false">すべてのクラス</button>
-              </div>
-            </div>
-            <div id="hw-classes" class="hw-classes"></div>
+      <div class="hw-assign-banner">
+        <strong>配信するクラスを選択</strong>
+        <p>宿題を届けるクラスと提出期日を設定しましょう。</p>
+      </div>
+      <div class="hw-assign-grid">
+        <div class="hw-assign-pane hw-assign-pane-classes">
+          <div class="hw-assign-pane-head">
+            <h4>クラス一覧</h4>
+            <p id="hw-class-scope-note">あなたの担当クラス · 今日以降</p>
           </div>
-          <div class="hw-assign-pane">
+          <div class="hw-class-tools">
+            <label class="hw-class-search">
+              <span class="visually-hidden">クラスを検索</span>
+              <span class="hw-class-search-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M20 20l-3.5-3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>
+              <input id="hw-class-search" type="search" placeholder="クラス名や日付で検索" autocomplete="off" enterkeyhint="search">
+            </label>
+            <div class="hw-class-scope" id="hw-class-scope" hidden>
+              <button type="button" data-class-scope="mine" aria-pressed="true">自分のクラス</button>
+              <button type="button" data-class-scope="all" aria-pressed="false">すべてのクラス</button>
+            </div>
+          </div>
+          <div id="hw-classes" class="hw-classes"></div>
+        </div>
+        <div class="hw-assign-pane hw-assign-pane-summary">
+          <section class="hw-assign-summary-card">
             <div class="hw-assign-pane-head">
-              <h4><span class="hw-sec-ico" aria-hidden="true">${ICON.calendar}</span>提出期日</h4>
+              <h4>提出期日</h4>
             </div>
             <label class="hw-field hw-assign-due">
-              <span class="hw-assign-due-label">期日</span>
+              <span class="visually-hidden">期日</span>
               <input id="hw-due" type="date">
             </label>
+            <p class="hw-assign-due-hint">提出期日の設定は任意です</p>
+          </section>
+          <section class="hw-assign-summary-card">
             <div class="hw-assign-pane-head hw-assign-students-head">
-              <h4>生徒</h4>
-              <p id="hw-students-summary">クラスを選ぶと表示</p>
+              <h4>配信先</h4>
+              <p id="hw-students-summary" hidden>クラスを選ぶと表示</p>
             </div>
+            <div id="hw-assign-pills" class="hw-assign-pills" hidden></div>
             <div id="hw-class-students" class="hw-assign-students">
-              <p class="hw-assign-students-empty">クラスを選ぶと生徒が出ます。</p>
+              <p class="hw-assign-students-empty">クラスを選ぶと配信先が出ます。</p>
             </div>
-          </div>
+          </section>
+          <section class="hw-assign-summary-card hw-options-section" aria-labelledby="hw-sec-options">
+            <div class="hw-assign-pane-head">
+              <h4 id="hw-sec-options">公開</h4>
+            </div>
+            <label class="hw-option-card" for="hw-published">
+              <span class="hw-option-row">
+                <input id="hw-published" type="checkbox" checked>
+                <span class="hw-option-text">他の先生にも公開（完成して送信するときだけ）</span>
+              </span>
+            </label>
+          </section>
         </div>
-        <p id="hw-assign-status" class="hw-flow-status" hidden role="status" aria-live="polite"></p>
-        <div class="hw-actions hw-actions-foot">
-          <button type="button" class="hw-quiet hw-ico-btn" data-flow="back-build"><span class="hw-btn-ico" aria-hidden="true">${ICON.left}</span>戻る</button>
-          <button type="button" class="hw-primary" id="hw-goto-confirm">次へ</button>
-        </div>
+      </div>
+      <p id="hw-assign-status" class="hw-flow-status" hidden role="status" aria-live="polite"></p>
+      <div class="hw-actions hw-actions-foot hw-actions-foot-inline" hidden>
+        <button type="button" class="hw-quiet hw-ico-btn" data-flow="back-build"><span class="hw-btn-ico" aria-hidden="true">${ICON.left}</span>戻る</button>
+        <button type="button" class="hw-primary" id="hw-goto-confirm">確認画面へ</button>
       </div>
     </section>
 
     <section class="hw-flow-panel" id="hw-flow-confirm" hidden>
-      <div class="hw-flow-card">
-        <div class="hw-section-head">
-          <h3><span class="hw-sec-ico" aria-hidden="true">${ICON.send}</span>④ 内容を確認して送信</h3>
-          <p class="hw-section-hint">サマリーを確認し、問題なければクラスに出します</p>
-        </div>
-        <div id="hw-confirm-summary" class="hw-confirm-summary"></div>
-        <p id="hw-confirm-status" class="hw-flow-status" hidden role="status" aria-live="polite"></p>
-        <div class="hw-actions hw-actions-foot">
-          <button type="button" class="hw-quiet hw-ico-btn" data-flow="back-assign"><span class="hw-btn-ico" aria-hidden="true">${ICON.left}</span>戻る</button>
-          <button type="button" class="hw-primary hw-ico-btn" id="hw-assign"><span class="hw-btn-ico" aria-hidden="true">${ICON.send}</span>クラスに出す</button>
-        </div>
+      <div class="hw-section-head hw-confirm-head">
+        <h3>内容を確認して送信</h3>
+        <p class="hw-section-hint">宿題の内容と配信先を確認しましょう。</p>
+      </div>
+      <div id="hw-confirm-summary" class="hw-confirm-summary"></div>
+      <p id="hw-confirm-status" class="hw-flow-status" hidden role="status" aria-live="polite"></p>
+      <div class="hw-actions hw-actions-foot hw-actions-foot-inline" hidden>
+        <button type="button" class="hw-quiet hw-ico-btn" data-flow="back-assign"><span class="hw-btn-ico" aria-hidden="true">${ICON.left}</span>戻る</button>
+        <button type="button" class="hw-primary hw-ico-btn" id="hw-assign"><span class="hw-btn-ico" aria-hidden="true">${ICON.send}</span>クラスに出す</button>
       </div>
     </section>
+    <footer class="hw-wizard-foot" id="hw-wizard-foot">
+      <p class="hw-wizard-foot-step" id="hw-wizard-foot-label">ステップ 1 / 5</p>
+      <div class="hw-wizard-foot-actions">
+        <button type="button" class="hw-quiet hw-ico-btn" id="hw-foot-back" hidden><span class="hw-btn-ico" aria-hidden="true">${ICON.left}</span>戻る</button>
+        <button type="button" class="hw-primary hw-ico-btn" id="hw-foot-next">次へ</button>
+      </div>
+    </footer>
     <div class="hw-drawer" id="hw-drawer" hidden>
       <button type="button" class="hw-drawer-backdrop" data-drawer="cancel" aria-label="編集を閉じる"></button>
       <div class="hw-drawer-panel" role="dialog" aria-modal="true" aria-labelledby="hw-drawer-title">
@@ -627,8 +660,12 @@ export async function mountTeacherHomework(root, options) {
       return;
     }
     const missing = missingVoiceLines().length;
-    // Never show the green "complete" state while anything is missing or failed.
-    if (state.voiceGenFailed || missing) {
+    // Local clips are what teachers hear — don't keep a sticky "failed" flag
+    // after every line is playable (remote sync hiccups used to do that).
+    if (!missing && !hasVisibleMissingVoice()) state.voiceGenFailed = false;
+    // Never show the green "complete" state while anything is still missing locally.
+    if (missing || hasVisibleMissingVoice()) {
+      state.voiceGenFailed = true;
       setVoiceWait(
         missing
           ? `音声をつくれませんでした（残り ${missing} 件）。`
@@ -756,7 +793,7 @@ export async function mountTeacherHomework(root, options) {
     const confirmed = state.questions.filter((question) => question.approved).length;
     return { total, confirmed, pending: total - confirmed };
   };
-  const retryLinesPending = () => RETRY_LINES.some((line) => !heardLines.has(lineKey(line)));
+  const retryLinesPending = () => false;
   const firstPendingIndex = (from = 0) => {
     for (let index = from; index < state.questions.length; index += 1) {
       if (needsConfirm(state.questions[index])) return index;
@@ -835,9 +872,27 @@ export async function mountTeacherHomework(root, options) {
     if (state.editor) closeEditor(true);
     paintQuestions();
   };
+  studio.querySelectorAll("[data-hw-type]").forEach((input) => {
+    input.addEventListener("change", () => {
+      const enabled = Object.values(selectedTypes()).some(Boolean);
+      if (!enabled) {
+        input.checked = true;
+        setLessonStatus("問題の種類は1つ以上オンにしてください。");
+        return;
+      }
+      setLessonStatus("");
+      scheduleStudioResume();
+    });
+  });
+
   lessonApply.addEventListener("click", async () => {
     if (lessonBusy) return;
     const text = lessonText.value;
+    const types = selectedTypes();
+    if (!Object.values(types).some(Boolean)) {
+      setLessonStatus("問題の種類は1つ以上オンにしてください。");
+      return;
+    }
     if (!/[A-Za-z]/.test(text)) {
       setLessonStatus("英語を入力してください。");
       return;
@@ -860,7 +915,7 @@ export async function mountTeacherHomework(root, options) {
     lessonApply.disabled = true;
     setLessonStatus("日本語をつくっています…");
     try {
-      const preview = await options.callFunction("draftLessonHomework", { text, stage: "translate" });
+      const preview = await options.callFunction("draftLessonHomework", { text, stage: "translate", types });
       const translations = Array.isArray(preview.translations) ? preview.translations : [];
       if (!translations.length) throw new Error("日本語を作れませんでした。");
       lessonApply.disabled = false;
@@ -871,7 +926,11 @@ export async function mountTeacherHomework(root, options) {
       }
       lessonApply.disabled = true;
       setLessonStatus("問題をつくっています…");
-      const result = await options.callFunction("draftLessonHomework", { stage: "questions", lines: confirmed });
+      const result = await options.callFunction("draftLessonHomework", {
+        stage: "questions",
+        lines: confirmed,
+        types,
+      });
       const questions = result.questions || [];
       if (!questions.length) throw new Error("問題がつくれませんでした。");
       adoptBuiltQuestions(questions, result.vocab || [], result.warnings || []);
@@ -914,7 +973,7 @@ export async function mountTeacherHomework(root, options) {
   });
   const missingVoiceLines = () => {
     // Same set the generator builds — avoid false positives from draft-only variants.
-    const lines = [...linesForQuestions(state.questions), ...RETRY_LINES];
+    const lines = [...linesForQuestions(state.questions)];
     const seen = new Set();
     return lines.filter((line) => {
       const text = String(line || "").trim();
@@ -930,7 +989,7 @@ export async function mountTeacherHomework(root, options) {
   const hasVisibleMissingVoice = () => state.questions.some((question) => {
     const voice = voiceStateFor(question);
     return voice === "missing" || voice === "error";
-  }) || RETRY_LINES.some((line) => !hasHomeworkVoice(line));
+  });
 
   const refreshVoiceReviewUi = () => {
     paintQuestions();
@@ -1042,7 +1101,6 @@ export async function mountTeacherHomework(root, options) {
       }
     }
     accepted.forEach(({ text }) => {
-      if (RETRY_LINES.includes(text)) retryNeedsRecheck.add(lineKey(text));
     });
     const queuedBehindBuild = state.audioBuilding;
     const phrases = accepted.map((item) => item.text);
@@ -1189,7 +1247,7 @@ export async function mountTeacherHomework(root, options) {
     state.buildPhase = "audio";
     state.flowStep = "build";
     paintQuestions();
-    setStatus("ok", "文を確認しました。「音声をつくる」を押すまで音声は作りません。");
+    setStatus("ok", "文を確認しました。下の「音声をつくる」を押すまで音声は作りません。");
   };
 
   const makeAllVoice = async ({ force = false } = {}) => {
@@ -1208,8 +1266,7 @@ export async function mountTeacherHomework(root, options) {
       setStatus("", "作り直しが終わるまでお待ちください。");
       return;
     }
-    const button = studio.querySelector("#hw-make-voice");
-    const lines = [...linesForQuestions(state.questions), ...RETRY_LINES];
+    const lines = [...linesForQuestions(state.questions)];
     if (!lines.length) {
       setStatus("bad", "音声にする文がありません。");
       return;
@@ -1225,15 +1282,11 @@ export async function mountTeacherHomework(root, options) {
       }
       return `音声を準備しています ${done} / ${total}…`;
     };
-    const actionButtons = studio.querySelector("#hw-tools .hw-toolbar-actions")
-      || studio.querySelector("#hw-tools .hw-actions");
     const refreshVoiceUi = () => {
       paintQuestions();
       // Don't rebuild the open drawer while a clip is playing — that would cut off listening.
       if (state.editor && !voicePlaying) paintDrawer();
     };
-    button.disabled = true;
-    if (actionButtons) actionButtons.hidden = true;
     tools.hidden = false;
     // Enter audio phase immediately so failures never bounce back to phrase-check.
     enterAudioPhase();
@@ -1254,11 +1307,6 @@ export async function mountTeacherHomework(root, options) {
         acceptReusableRetryLines();
       } else {
         // Full remake includes retry lines — they need a fresh listen-check.
-        RETRY_LINES.forEach((line) => {
-          const key = lineKey(line);
-          heardLines.delete(key);
-          retryNeedsRecheck.add(key);
-        });
       }
       refreshVoiceUi();
       setVoiceWait("新しい音声を作成し、既存の音声を表示しています…", "busy");
@@ -1285,14 +1333,16 @@ export async function mountTeacherHomework(root, options) {
       // Bulk generate may fill clips that were waiting in the remake queue —
       // prune so the drawer cannot stay on 「作り直し待ち…」 forever.
       pruneRegenQueueIfReady();
-      const made = voice.total - voice.failed.length;
+      const localMissing = missingVoiceLines();
       const shareFail = (voice.syncFailed?.length || 0) + (voice.syncMissing?.length || 0);
-      if (voice.failed.length || shareFail) {
+      // Judge success by playable local clips. prepareHomeworkVoice may put
+      // remote sync misses into `failed` even when memory already has the audio.
+      if (localMissing.length) {
         state.voiceGenFailed = true;
         enterAudioPhase();
         setStatus("", "");
         setVoiceWait(
-          `音声をつくれませんでした（成功 ${made} / ${voice.total}）。`,
+          `音声をつくれませんでした（残り ${localMissing.length} 件）。`,
           "bad",
         );
       } else {
@@ -1307,7 +1357,14 @@ export async function mountTeacherHomework(root, options) {
           audioReviewed.set(question.id, voiceKeyFor(question));
         });
         if (!force) acceptReusableRetryLines();
-        setStatus("", "");
+        if (shareFail) {
+          setStatus(
+            "",
+            "音声は用意できました。共有の同期に失敗した文があります。送信前にもう一度お試しください。",
+          );
+        } else {
+          setStatus("", "");
+        }
         if (regenQueue.size) {
           setVoiceWait("作り直しを実行しています…", "busy");
         } else {
@@ -1335,8 +1392,6 @@ export async function mountTeacherHomework(root, options) {
         voiceStopBtn.hidden = true;
         voiceStopBtn.disabled = false;
       }
-      if (actionButtons) actionButtons.hidden = false;
-      button.disabled = false;
       refreshVoiceUi();
       // Run any remakes teachers queued while listening during the bulk generate.
       if (!stopped) await drainRegenQueue();
@@ -1344,24 +1399,17 @@ export async function mountTeacherHomework(root, options) {
     }
   };
 
-  studio.querySelector("#hw-make-voice").onclick = () => {
-    if (!state.phrasesConfirmed && !state.audioReady) {
-      confirmTexts();
-      return;
-    }
-    makeAllVoice();
-  };
   studio.querySelector("#hw-preview").onclick = () => openPreview();
   studio.querySelector("#hw-draft").onclick = () => save("draft");
   studio.querySelector("#hw-assign").onclick = () => save("assigned");
-  studio.querySelector("#hw-goto-assign")?.addEventListener("click", () => {
+  const goAssign = () => {
     if (!readyForAssign()) {
       setStatus("bad", assignBlockReason());
       return;
     }
     setFlowStep("assign");
-  });
-  studio.querySelector("#hw-goto-confirm")?.addEventListener("click", () => {
+  };
+  const goConfirm = () => {
     if (!readyForAssign()) {
       setStatus("bad", assignBlockReason());
       return;
@@ -1371,12 +1419,53 @@ export async function mountTeacherHomework(root, options) {
       return;
     }
     setFlowStep("confirm");
-  });
+  };
+  studio.querySelector("#hw-goto-confirm")?.addEventListener("click", goConfirm);
   studio.querySelectorAll("[data-flow='back-build']").forEach((btn) => {
     btn.addEventListener("click", () => setFlowStep("build"));
   });
   studio.querySelectorAll("[data-flow='back-assign']").forEach((btn) => {
     btn.addEventListener("click", () => setFlowStep("assign"));
+  });
+  studio.querySelector("#hw-foot-back")?.addEventListener("click", () => {
+    const step = state.flowStep || "build";
+    if (step === "confirm") setFlowStep("assign");
+    else if (step === "assign") setFlowStep("build", { buildPhase: "audio" });
+    else if (state.buildPhase === "audio") setFlowStep("build", { buildPhase: "phrases" });
+    else if (state.buildPhase === "phrases") setFlowStep("build", { buildPhase: "create" });
+  });
+  studio.querySelector("#hw-foot-next")?.addEventListener("click", () => {
+    const step = state.flowStep || "build";
+    if (step === "confirm") {
+      studio.querySelector("#hw-assign")?.click();
+      return;
+    }
+    if (step === "assign") {
+      goConfirm();
+      return;
+    }
+    if (state.buildPhase === "create") {
+      if (!state.questions.length) studio.querySelector("#hw-lesson-apply")?.click();
+      else setFlowStep("build", { buildPhase: "phrases" });
+      return;
+    }
+    if (state.buildPhase === "phrases") {
+      if (state.phrasesConfirmed || state.audioReady) {
+        setFlowStep("build", { buildPhase: "audio" });
+        return;
+      }
+      confirmTexts();
+      return;
+    }
+    // Audio phase: generate / retry from the footer, then advance when ready.
+    if (state.audioBuilding) return;
+    const missingVoice = missingVoiceLines().length;
+    const remakingVoice = Boolean(regenDrainPromise || regenQueue.size || lineBusy.size);
+    if (!state.audioReady || (missingVoice > 0 && !remakingVoice) || hasVisibleMissingVoice()) {
+      makeAllVoice();
+      return;
+    }
+    goAssign();
   });
   studio.querySelector("#hw-flow-steps")?.addEventListener("click", (event) => {
     const stepBtn = event.target.closest("[data-flow-goto]");
@@ -1405,7 +1494,7 @@ export async function mountTeacherHomework(root, options) {
     else setFlowStep(target);
   });
   studio.addEventListener("change", (event) => {
-    if (!event.target.closest("[data-class], #hw-due")) return;
+    if (!event.target.closest("[data-class], #hw-due, #hw-published")) return;
     paintFlow();
     const assignBtn = studio.querySelector("#hw-assign");
     if (assignBtn) {
@@ -1419,6 +1508,7 @@ export async function mountTeacherHomework(root, options) {
       paintClassStudents();
     }
     if (state.flowStep === "confirm") paintConfirmSummary();
+    paintWizardFoot();
   });
   studio.querySelector("#hw-class-search")?.addEventListener("input", () => {
     paintClassPicker();
@@ -1447,7 +1537,7 @@ export async function mountTeacherHomework(root, options) {
       setStatus("bad", "先に「すべての文と問題を確認した。」を押して声を用意してください。");
       return;
     }
-    if (!state.wordKey || state.wordKey === RETRY_WORD_KEY) return;
+    if (!state.wordKey) return;
 
     const wordLabel = wordTabs().find((tab) => tab.key === state.wordKey)?.ja || state.wordKey;
     const scoped = questionsForWord(state.wordKey);
@@ -1511,7 +1601,7 @@ export async function mountTeacherHomework(root, options) {
     if (question.source === "lesson") {
       const text = String(question.lessonEn || "").trim();
       if (!text || options.lab || !options.callFunction) return { error: "この問題は作り直せません。" };
-      const result = await options.callFunction("draftLessonHomework", { text });
+      const result = await options.callFunction("draftLessonHomework", { text, types: selectedTypes() });
       const match = (result.questions || []).find((item) => item.lessonKind === question.lessonKind);
       if (!match) return { error: "この問題は作り直せません。" };
       return {
@@ -1816,18 +1906,11 @@ export async function mountTeacherHomework(root, options) {
       if (nextPending >= 0 && nextPending !== index) {
         pushDrawerBack(index);
         openEditor(nextPending);
-      } else if (retryLinesPending()) {
-        closeEditor(true);
-        state.wordKey = RETRY_WORD_KEY;
-        paintQuestions();
-        setStatus("ok", readyForAssign()
-          ? "すべての音声を確認しました。「次へ」を押してください。"
-          : `問題の確認は終わりました。「${RETRY_TAB_LABEL}」で作り直した声があればきいてください。`);
       } else {
         closeEditor(true);
         paintQuestions();
         setStatus("ok", readyForAssign()
-          ? "すべての音声を確認しました。「次へ」を押してください。"
+          ? "すべての音声を確認しました。下の「配信設定へ」を押してください。"
           : "すべての音声を確認しました。");
       }
       return;
@@ -2048,75 +2131,7 @@ export async function mountTeacherHomework(root, options) {
   studio.addEventListener("input", onSpeakAsEdit);
   studio.addEventListener("change", onSpeakAsEdit);
 
-  studio.addEventListener("click", async (event) => {
-    const playRetry = event.target.closest("[data-act='play-retry']");
-    const regenRetry = event.target.closest("[data-act='regen-retry']");
-    const confirmRetry = event.target.closest("[data-act='confirm-retry']");
-    if (!playRetry && !regenRetry && !confirmRetry) return;
-    event.preventDefault();
-    if (!state.audioReady) {
-      setStatus("bad", "先に「すべての文と問題を確認した。」を押してください。");
-      return;
-    }
-    const line = lineFromButton(playRetry || regenRetry || confirmRetry)
-      || RETRY_LINES[Number((playRetry || regenRetry || confirmRetry).dataset.retryIndex)]
-      || "";
-    if (!line) return;
-    const key = lineKey(line);
-
-    if (regenRetry) {
-      if (lineBusy.has(key) || regenQueue.has(key)) return;
-      if (state.audioBuilding && !hasHomeworkVoice(line)) {
-        setStatus("", "この音声はいま生成中です。できてから作り直せます。");
-        return;
-      }
-      captureSpeakAsFromEl(regenRetry, line);
-      voicePlayToken += 1;
-      await enqueueVoiceRegen([line]);
-      return;
-    }
-
-    if (confirmRetry) {
-      if (!hasHomeworkVoice(line) || lineBusy.has(key) || regenQueue.has(key)) {
-        setStatus("bad", "先に音声を生成してください。");
-        return;
-      }
-      heardLines.add(key);
-      retryNeedsRecheck.delete(key);
-      const wasBlocked = !readyForAssign();
-      paintQuestions();
-      if (wasBlocked && readyForAssign()) {
-        setStatus("ok", "音声の確認が終わりました。「次へ」を押してください。");
-      }
-      return;
-    }
-
-    if (!hasHomeworkVoice(line)) {
-      setStatus("bad", "先に音声を生成してください。");
-      return;
-    }
-    if (lineBusy.has(key)) return;
-    stopPrompt();
-    const myToken = ++voicePlayToken;
-    voicePlaying = true;
-    const wasBlocked = !readyForAssign();
-    let played = "none";
-    try {
-      played = await playPrompt(line, /[\u3040-\u30ff\u4e00-\u9fff]/.test(line) ? "ja" : "en", { db: options.db, generate: false });
-    } finally {
-      if (myToken === voicePlayToken) {
-        voicePlaying = false;
-        if (played === "learny") {
-          heardLines.add(key);
-          retryNeedsRecheck.delete(key);
-        }
-        paintQuestions();
-        if (wasBlocked && readyForAssign()) {
-          setStatus("ok", "音声の確認が終わりました。「次へ」を押してください。");
-        }
-      }
-    }
-  });
+;
 
   function setDraftHeadStatus(kind, message) {
     const target = studio.querySelector("#hw-draft-status");
@@ -2156,9 +2171,32 @@ export async function mountTeacherHomework(root, options) {
     return [...pickedClassIds].filter((id) => allowed.has(id));
   }
 
+  function selectedTypes() {
+    const types = {
+      multipleChoice: false,
+      matching: false,
+      spelling: false,
+      sentence: false,
+    };
+    studio.querySelectorAll("[data-hw-type]").forEach((input) => {
+      const key = input.dataset.hwType;
+      if (key in types) types[key] = Boolean(input.checked);
+    });
+    return types;
+  }
+
+  function applyTypeToggles(types = {}) {
+    studio.querySelectorAll("[data-hw-type]").forEach((input) => {
+      const key = input.dataset.hwType;
+      if (!(key in types)) return;
+      input.checked = types[key] !== false;
+    });
+  }
+
   function settings() {
     return {
       level: studio.querySelector("#hw-level").value,
+      types: selectedTypes(),
       voiceReadings: Object.fromEntries(voiceReadings),
     };
   }
@@ -2342,7 +2380,7 @@ export async function mountTeacherHomework(root, options) {
       if (!draft.include) return "宿題に含める場合だけ確認できます。スイッチをオンにしてください。";
       if (!draft.promptJa || !draft.sentence) return "日本語と英語の文を入れてください。";
     }
-    if (voice === "locked") return "内容を確認したら、右の「文の確認完了」で音声へ進んでください。";
+    if (voice === "locked") return "内容を確認したら、下の「文の確認完了」で音声へ進んでください。";
     // Only block this question while ITS clips are still missing — other questions may still be generating.
     if (voice === "missing" && state.audioBuilding) {
       return "この問題の残りの音声ができてから確認できます。生成済みのものはいま聞けます。";
@@ -2421,7 +2459,7 @@ export async function mountTeacherHomework(root, options) {
             ? "生成済みの音声はいま確認できます。まだのものは準備中です。"
             : (state.audioReady
               ? "内容を見直して、音声を再生するとその文・単語が確認済みになります。"
-              : "内容を編集できます。確認できたら閉じて「文の確認完了」で音声へ進んでください。"))));
+              : "内容を編集できます。確認できたら閉じて、下の「文の確認完了」で音声へ進んでください。"))));
   }
 
   function audioLinesHtml(question, draft, voice) {
@@ -2437,7 +2475,7 @@ export async function mountTeacherHomework(root, options) {
             <h4>音声を確認</h4>
             <span class="hw-soft-badge is-wait" data-status-audio="">未作成</span>
           </div>
-          <p class="hw-help">問題文や選択肢はここで編集できます。保存するときは下の「保存」を押してください。内容がよければ閉じて「文の確認完了」で音声へ進んでください。</p>
+          <p class="hw-help">問題文や選択肢はここで編集できます。保存するときは下の「保存」を押してください。内容がよければ閉じて、下の「文の確認完了」で音声へ進んでください。</p>
         </section>`;
     }
     return `
@@ -2678,9 +2716,8 @@ export async function mountTeacherHomework(root, options) {
   function readyForAssign() {
     if (!state.questions.length || state.status === "assigned") return false;
     if (!state.phrasesConfirmed || !state.audioReady) return false;
-    if (state.voiceGenFailed || hasVisibleMissingVoice()) return false;
+    if (missingVoiceLines().length || hasVisibleMissingVoice()) return false;
     if (state.questions.some((question) => !question.approved)) return false;
-    if (retryLinesPending()) return false;
     return true;
   }
 
@@ -2688,19 +2725,16 @@ export async function mountTeacherHomework(root, options) {
     if (!state.questions.length) return "先に英語を入れて「問題をつくる」を押してください。";
     if (state.status === "assigned") return "出した宿題は変更できません。";
     if (!state.phrasesConfirmed) {
-      return "まず問題文と答えを確認し、「文の確認完了」を押してください。";
+      return "まず問題文と答えを確認し、下の「文の確認完了」を押してください。";
     }
     if (!state.audioReady) {
-      return "「文の確認完了」を押して音声の表示・作成へ進んでください。";
+      return "下の「音声をつくる」を押して音声を作成してください。";
     }
-    if (state.voiceGenFailed || hasVisibleMissingVoice()) {
-      return "足りない／失敗した音声があります。「再試行」か、問題の「作り直し」を使ってください。";
+    if (missingVoiceLines().length || hasVisibleMissingVoice()) {
+      return "足りない／失敗した音声があります。下の「再試行」か、問題の「作り直し」を使ってください。";
     }
     if (state.questions.some((question) => !question.approved)) {
       return "すべての問題の音声をきいて確認してから、クラスと期日の設定へ進んでください。";
-    }
-    if (retryLinesPending()) {
-      return `「${RETRY_TAB_LABEL}」もすべてきいて確認してください。`;
     }
     return "まだ次へ進めません。";
   }
@@ -2741,9 +2775,6 @@ export async function mountTeacherHomework(root, options) {
         !state.questions.length ? "create"
           : (state.audioReady || state.phrasesConfirmed ? "audio" : "phrases")
       );
-    }
-    if (step === "build" && state.buildPhase === "phrases" && state.wordKey === RETRY_WORD_KEY) {
-      state.wordKey = "";
     }
     if (step !== "build" && state.editor) closeEditor(true);
     else if (step === "build" && state.editor) {
@@ -2810,6 +2841,88 @@ export async function mountTeacherHomework(root, options) {
       const mark = btn.querySelector(".hw-flow-mark");
       if (mark) mark.innerHTML = done && !current ? ICON.check : "";
     });
+    paintWizardFoot();
+  }
+
+  function wizardStepIndex() {
+    const step = state.flowStep || "build";
+    if (step === "assign") return 4;
+    if (step === "confirm") return 5;
+    if (state.buildPhase === "phrases") return 2;
+    if (state.buildPhase === "audio") return 3;
+    return 1;
+  }
+
+  function paintWizardFoot() {
+    const label = studio.querySelector("#hw-wizard-foot-label");
+    const back = studio.querySelector("#hw-foot-back");
+    const next = studio.querySelector("#hw-foot-next");
+    const n = wizardStepIndex();
+    if (label) label.textContent = `ステップ ${n} / 5`;
+    if (back) back.hidden = n <= 1 || state.status === "assigned";
+    if (!next) return;
+    next.disabled = false;
+    next.title = "";
+    next.classList.remove("is-send", "is-needed", "is-retry-voice");
+    if (state.status === "assigned") {
+      next.disabled = true;
+      next.innerHTML = "送信済み";
+      return;
+    }
+    if (n === 5) {
+      next.classList.add("is-send");
+      next.innerHTML = `<span class="hw-btn-ico" aria-hidden="true">${ICON.send}</span>クラスに出す`;
+      next.disabled = !readyForAssign() || !selectedClasses().length;
+      return;
+    }
+    if (n === 4) {
+      next.innerHTML = `確認画面へ<span class="hw-btn-ico" aria-hidden="true">${ICON.next}</span>`;
+      next.disabled = !selectedClasses().length;
+      return;
+    }
+    if (n === 3) {
+      const missingVoice = missingVoiceLines().length;
+      const remakingVoice = Boolean(regenDrainPromise || regenQueue.size || lineBusy.size);
+      if (!missingVoice && !hasVisibleMissingVoice()) state.voiceGenFailed = false;
+      if (state.audioBuilding) {
+        next.disabled = true;
+        next.innerHTML = `<span class="hw-btn-ico" aria-hidden="true">${ICON.speaker}</span>音声をつくり中…`;
+        next.title = "音声の準備が終わるまでお待ちください";
+        return;
+      }
+      if (!state.audioReady) {
+        next.classList.add("is-needed");
+        next.innerHTML = `<span class="hw-btn-ico" aria-hidden="true">${ICON.speaker}</span>音声をつくる`;
+        next.title = "確認した問題文と答えの音声を作ります";
+        return;
+      }
+      if ((missingVoice > 0 || hasVisibleMissingVoice()) && !remakingVoice) {
+        next.classList.add("is-needed", "is-retry-voice");
+        next.innerHTML = `<span class="hw-btn-ico" aria-hidden="true">${ICON.regen}</span>再試行`;
+        next.title = missingVoice
+          ? `足りない音声が ${missingVoice} 件あります。再生成します`
+          : "失敗・不足している音声だけを再生成します";
+        return;
+      }
+      next.innerHTML = `配信設定へ<span class="hw-btn-ico" aria-hidden="true">${ICON.next}</span>`;
+      next.disabled = !readyForAssign();
+      next.title = next.disabled ? assignBlockReason() : "";
+      return;
+    }
+    if (n === 2) {
+      if (state.phrasesConfirmed || state.audioReady) {
+        next.innerHTML = `音声の確認へ<span class="hw-btn-ico" aria-hidden="true">${ICON.next}</span>`;
+        next.title = "音声の確認ステップへ進みます";
+        return;
+      }
+      next.classList.add("is-needed");
+      next.innerHTML = `<span class="hw-btn-ico" aria-hidden="true">${ICON.checkCircle}</span>文の確認完了`;
+      next.title = "問題文と答えの確認を終えます。音声はまだ作りません";
+      return;
+    }
+    next.innerHTML = state.questions.length
+      ? `文の確認へ<span class="hw-btn-ico" aria-hidden="true">${ICON.next}</span>`
+      : `<span class="hw-btn-ico" aria-hidden="true">${ICON.sparkle}</span>問題をつくる`;
   }
 
   function paintConfirmSummary() {
@@ -2820,25 +2933,66 @@ export async function mountTeacherHomework(root, options) {
     const levelLabel = { beginner: "Beginner", intermediate: "Intermediate", advanced: "Advanced" }[level] || level;
     const due = studio.querySelector("#hw-due")?.value || "";
     const classIds = selectedClasses();
-    const classNames = classIds.map((id) => {
+    const classRows = classIds.map((id) => {
       const found = state.classes.find((item) => item.id === id);
-      if (found) return found.title;
-      const input = [...studio.querySelectorAll("[data-class]")].find((el) => el.value === id);
-      return input?.closest("label")?.textContent?.trim() || id;
+      const students = state.classStudents[id];
+      const count = Array.isArray(students)
+        ? students.length
+        : (Number.isFinite(found?.bookedCount) ? found.bookedCount : null);
+      return {
+        id,
+        title: found?.title || id,
+        count,
+        seatText: count != null && found?.capacity
+          ? `${count}/${found.capacity}`
+          : (count != null ? `${count}人` : ""),
+      };
     });
     const { total, confirmed } = sentenceTotals();
     const words = state.pairs.length;
     const sharePublic = studio.querySelector("#hw-published")?.checked !== false;
+    const audioDone = total > 0 && confirmed >= total && state.audioReady;
+    const studentTotal = classRows.reduce((sum, row) => sum + (Number(row.count) || 0), 0);
     host.innerHTML = `
-      <dl class="hw-summary-list">
-        <div><dt>タイトル</dt><dd>${escapeHtml(title)}</dd></div>
-        <div><dt>レベル</dt><dd>${escapeHtml(levelLabel)}</dd></div>
-        <div><dt>単語</dt><dd>${words}語</dd></div>
-        <div><dt>問題</dt><dd>${confirmed} / ${total}問（音声確認済み）</dd></div>
-        <div><dt>クラス</dt><dd>${classNames.length ? classNames.map((name) => escapeHtml(name)).join("、") : "未選択"}</dd></div>
-        <div><dt>提出期日</dt><dd>${due ? escapeHtml(due) : "なし"}</dd></div>
-        <div><dt>公開</dt><dd>${sharePublic ? "他の先生にも公開" : "非公開（自分だけ）"}</dd></div>
-      </dl>`;
+      <div class="hw-confirm-grid">
+        <section class="hw-confirm-card">
+          <div class="hw-confirm-card-head">
+            <h4>宿題の内容</h4>
+            <button type="button" class="hw-confirm-edit" data-confirm-edit="build">編集</button>
+          </div>
+          <strong class="hw-confirm-title">${escapeHtml(title)}</strong>
+          <span class="hw-confirm-level">${escapeHtml(levelLabel)}</span>
+          <div class="hw-confirm-stats">
+            <span>${words} 単語</span>
+            <span>${total} 問題</span>
+            <span class="${audioDone ? "is-ok" : ""}">${confirmed}/${total} 音声確認済み</span>
+          </div>
+          <p class="hw-confirm-audio-note ${audioDone ? "is-ok" : ""}">${audioDone
+            ? `<span aria-hidden="true">${ICON.checkCircle}</span>すべての音声を確認済み`
+            : "音声確認がまだ終わっていません"}</p>
+        </section>
+        <section class="hw-confirm-card">
+          <div class="hw-confirm-card-head">
+            <h4>配信設定</h4>
+            <button type="button" class="hw-confirm-edit" data-confirm-edit="assign">編集</button>
+          </div>
+          <dl class="hw-confirm-dl">
+            <div><dt>クラス</dt><dd>${classRows.length
+              ? classRows.map((row) => `${escapeHtml(row.title)}${row.seatText ? ` (${escapeHtml(row.seatText)})` : ""}`).join("、")
+              : "未選択"}</dd></div>
+            <div><dt>提出期日</dt><dd>${due ? escapeHtml(due) : "なし"}</dd></div>
+            <div><dt>公開設定</dt><dd>${sharePublic ? "他の先生にも公開" : "非公開（自分だけ）"}</dd></div>
+          </dl>
+          <p class="hw-confirm-recipients">現在予約している生徒：${studentTotal}人</p>
+        </section>
+      </div>`;
+    host.querySelectorAll("[data-confirm-edit]").forEach((btn) => {
+      btn.onclick = () => {
+        const target = btn.dataset.confirmEdit;
+        if (target === "assign") setFlowStep("assign");
+        else setFlowStep("build", { buildPhase: "phrases" });
+      };
+    });
   }
 
   function paintQuestions() {
@@ -2855,105 +3009,14 @@ export async function mountTeacherHomework(root, options) {
     if (assignBtn) {
       assignBtn.disabled = !readyForAssign() || !selectedClasses().length || state.status === "assigned";
     }
-    const gotoAssign = studio.querySelector("#hw-goto-assign");
-    if (gotoAssign) {
-      const showNext = readyForAssign() && state.status !== "assigned";
-      gotoAssign.hidden = !showNext;
-      gotoAssign.disabled = !showNext;
-    }
-    const toolbarLead = studio.querySelector("#hw-toolbar-lead");
-    const missingVoice = missingVoiceLines().length;
-    const textsConfirmed = Boolean(state.phrasesConfirmed || state.audioReady);
-    const reviewingText = state.buildPhase === "phrases";
-    if (toolbarLead) {
-      if (reviewingText && textsConfirmed) {
-        toolbarLead.hidden = true;
-        toolbarLead.textContent = "";
-      } else if (!textsConfirmed) {
-        toolbarLead.hidden = true;
-        toolbarLead.textContent = "";
-      } else if (!state.audioReady && !state.audioBuilding) {
-        toolbarLead.hidden = true;
-        toolbarLead.textContent = "";
-      } else {
-        // Voice status lives only in the voice panel (regenerating / success / failed).
-        toolbarLead.hidden = true;
-        toolbarLead.textContent = "";
-      }
-    }
-    const makeVoiceBtn = studio.querySelector("#hw-make-voice");
-    if (makeVoiceBtn) {
-      const showPhraseDone = state.questions.length > 0
-        && state.status !== "assigned"
-        && !textsConfirmed
-        && !readyForAssign();
-      const showStartVoice = state.questions.length > 0
-        && state.status !== "assigned"
-        && textsConfirmed
-        && !state.audioReady
-        && !state.audioBuilding
-        && !readyForAssign();
-      // Remake uses regenDrainPromise/lineBusy — not audioBuilding. Hide the
-      // "再試行" stays hidden while a remake is already in progress.
-      const remakingVoice = Boolean(regenDrainPromise || regenQueue.size || lineBusy.size);
-      const showRetryVoice = state.questions.length > 0
-        && state.status !== "assigned"
-        && state.audioReady
-        && !state.audioBuilding
-        && !remakingVoice
-        && !readyForAssign()
-        && (state.voiceGenFailed || missingVoice > 0);
-      const showMakeVoice = showPhraseDone || showStartVoice || showRetryVoice;
-      makeVoiceBtn.hidden = !showMakeVoice;
-      makeVoiceBtn.disabled = makeVoiceBtn.hidden || state.audioBuilding;
-      const label = makeVoiceBtn.querySelector(".hw-make-voice-label");
-      const ico = makeVoiceBtn.querySelector("[data-make-voice-ico]");
-      const help = makeVoiceBtn.querySelector(".hw-make-voice-help");
-      if (help) {
-        help.hidden = true;
-        help.title = "";
-        help.setAttribute("aria-hidden", "true");
-      }
-      if (showRetryVoice) {
-        if (label) label.textContent = "再試行";
-        if (ico) {
-          ico.hidden = false;
-          ico.innerHTML = ICON.regen;
-        }
-        makeVoiceBtn.title = "失敗・不足している音声だけを再生成します";
-        makeVoiceBtn.classList.add("hw-ico-btn", "is-needed", "is-retry-voice");
-      } else if (showStartVoice) {
-        if (label) label.textContent = "音声をつくる";
-        if (ico) {
-          ico.hidden = false;
-          ico.innerHTML = ICON.speaker;
-        }
-        makeVoiceBtn.title = "確認した問題文と答えの音声を作ります";
-        makeVoiceBtn.classList.add("hw-ico-btn", "is-needed");
-        makeVoiceBtn.classList.remove("is-retry-voice");
-      } else {
-        if (label) label.textContent = "文の確認完了";
-        if (ico) {
-          ico.hidden = false;
-          ico.innerHTML = ICON.checkCircle;
-        }
-        makeVoiceBtn.title = "問題文と答えの確認を終えます。音声はまだ作りません";
-        makeVoiceBtn.classList.add("hw-ico-btn");
-        makeVoiceBtn.classList.toggle("is-needed", showPhraseDone);
-        makeVoiceBtn.classList.remove("is-retry-voice");
-      }
-    }
+    paintWizardFoot();
     paintFlow();
 
     const tabs = wordTabs({ usedOnly: true });
-    const onRetryTab = state.wordKey === RETRY_WORD_KEY;
-    const retryTabAvailable = state.audioReady && state.questions.length > 0 && state.status !== "assigned";
-    if (onRetryTab && (!retryTabAvailable || state.buildPhase === "phrases")) {
-      state.wordKey = tabs[0]?.key || "";
-    } else if (!onRetryTab && !tabs.some((tab) => tab.key === state.wordKey)) {
+    if (!tabs.some((tab) => tab.key === state.wordKey)) {
       state.wordKey = tabs[0]?.key || "";
     }
-    if (state.wordKey && state.wordKey !== RETRY_WORD_KEY) {
+    if (state.wordKey) {
       const fallbackFilter = state.audioReady ? "needs" : "all";
       state.filter = state.wordFilters[state.wordKey] || state.filter || fallbackFilter;
       state.wordFilters[state.wordKey] = state.filter;
@@ -2961,12 +3024,15 @@ export async function mountTeacherHomework(root, options) {
 
     const wordBarEl = studio.querySelector("#hw-word-bar");
     const wordTabsEl = studio.querySelector("#hw-word-tabs");
+    const wordKindsEl = studio.querySelector("#hw-word-bar-kinds");
     const wordFilterLabel = studio.querySelector("#hw-word-filter-label");
     const wordSubfilters = studio.querySelector(".hw-word-subfilters");
-    const retryPending = retryTabAvailable && retryLinesPending();
     if (wordBarEl && wordTabsEl) {
-      const showWords = state.questions.length > 0 && tabs.length > 0;
-      wordBarEl.hidden = !showWords;
+      const showBar = state.questions.length > 0;
+      const showWords = showBar && tabs.length > 0;
+      // Keep the bar visible whenever questions exist so 生徒画面 stays beside 種類.
+      wordBarEl.hidden = !showBar;
+      if (wordKindsEl) wordKindsEl.hidden = !showWords;
       const wordButtons = showWords
         ? tabs.map((tab) => {
           // Show pending dots in both text-confirm and audio-confirm phases.
@@ -2984,23 +3050,11 @@ export async function mountTeacherHomework(root, options) {
           return `<button type="button" class="hw-word-tab${on ? " is-current" : ""}${pendingHere ? " has-pending" : ""}${confirmedHere ? " is-confirmed" : ""}" data-word="${escapeHtml(tab.key)}" role="tab" aria-selected="${on ? "true" : "false"}" title="${escapeHtml(tab.en)}${pendingHere ? "（未確認あり）" : confirmedHere ? "（確認済）" : ""}">${escapeHtml(tab.ja)}${statusIco}${pendingDot}</button>`;
         }).join("")
         : "";
-      const retryButton = showWords && retryTabAvailable
-        ? `<button type="button" class="hw-word-tab is-retry${state.wordKey === RETRY_WORD_KEY ? " is-current" : ""}${retryPending ? " has-pending" : ""}${!retryPending ? " is-confirmed" : ""}" data-word="${RETRY_WORD_KEY}" role="tab" aria-selected="${state.wordKey === RETRY_WORD_KEY ? "true" : "false"}" title="${RETRY_TAB_LABEL}${retryPending ? "（未確認あり）" : ""}">${RETRY_TAB_LABEL}${!retryPending ? `<span class="hw-word-status" aria-hidden="true">${ICON.check}</span>` : `<span class="hw-word-dot" aria-hidden="true"></span>`}</button>`
-        : "";
-      wordTabsEl.innerHTML = `${wordButtons}${retryButton}`;
+      wordTabsEl.innerHTML = wordButtons;
     }
 
-    if (wordSubfilters) wordSubfilters.hidden = state.wordKey === RETRY_WORD_KEY || state.buildPhase === "phrases";
-
-    if (state.wordKey === RETRY_WORD_KEY) {
-      if (wordFilterLabel) wordFilterLabel.textContent = RETRY_TAB_LABEL;
-      listEl.innerHTML = retryVoicePanelHtml();
-      const staleRetry = studio.querySelector("#hw-retry-voice");
-      if (staleRetry) {
-        staleRetry.hidden = true;
-        staleRetry.innerHTML = "";
-      }
-      return;
+    if (wordSubfilters) {
+      wordSubfilters.hidden = state.buildPhase === "phrases" || !state.questions.length;
     }
 
     const scoped = questionsForWord(state.wordKey);
@@ -3058,48 +3112,8 @@ export async function mountTeacherHomework(root, options) {
           ? `「${escapeHtml(wordLabel)}」の音声は全て確認済みです。`
           : `「${escapeHtml(wordLabel)}」には、この条件の問題はありません。`}</p>`;
 
-    const staleRetry = studio.querySelector("#hw-retry-voice");
-    if (staleRetry) {
-      staleRetry.hidden = true;
-      staleRetry.innerHTML = "";
-    }
   }
 
-  function retryVoicePanelHtml() {
-    const heard = RETRY_LINES.filter((line) => heardLines.has(lineKey(line))).length;
-    return `
-      <section class="hw-retry-panel">
-        <div class="hw-retry-panel-head">
-          <h3>${RETRY_TAB_LABEL}</h3>
-          <span class="hw-soft-badge ${heard >= RETRY_LINES.length ? "is-ok" : "is-wait"}">${heard} / ${RETRY_LINES.length}</span>
-        </div>
-        <p class="hw-help">どの宿題でも使う共有の声です。発音がおかしいときは「読み方」を書いてから作り直してください。再生すると確認済みになります。</p>
-        <div class="hw-audio-lines" role="list">
-          ${RETRY_LINES.map((line, index) => {
-            const key = lineKey(line);
-            const ok = heardLines.has(key);
-            const ready = hasHomeworkVoice(line);
-            const queued = regenQueue.has(key);
-            const busy = lineBusy.has(key) || queued;
-            const encoded = encodeURIComponent(line);
-            const unconfirmed = ready && !ok && !busy;
-            const regenDisabled = !ready || lineBusy.has(key) || queued;
-            return `<div class="hw-audio-line${ok ? " is-heard" : ""}${unconfirmed ? " is-unconfirmed" : ""}${queued ? " is-queued" : ""}${!ready && !queued ? " is-missing" : ""}${busy ? " is-busy" : ""}${getSpeakAs(line) ? " has-reading" : ""}" role="listitem" data-line="${encoded}">
-              <button type="button" class="hw-audio-line-play" data-act="play-retry" data-retry-index="${index}" data-line="${encoded}" aria-label="${escapeHtml(line)} をきく" ${!ready || busy ? "disabled" : ""}>
-                ${ICON.play}
-              </button>
-              <div class="hw-audio-line-copy">
-                <p class="hw-audio-line-text">${escapeHtml(line)}</p>
-                <p class="hw-audio-line-cap">${lineBusy.has(key) ? "作り直し中…" : queued ? "作り直し待ち…" : !ready ? "未生成" : ok ? "確認済み" : "未確認"}</p>
-              </div>
-              <button type="button" class="hw-audio-line-ok" data-act="confirm-retry" data-line="${encoded}" ${!ready || busy || ok ? "disabled" : ""}>${ok ? "確認済" : "確認"}</button>
-              <button type="button" class="hw-audio-line-regen" data-act="regen-retry" data-retry-index="${index}" data-line="${encoded}" aria-label="${escapeHtml(line)} の音声を作り直す" title="${queued ? "作り直しキューに追加済み" : "読み方を指定して作り直す"}" ${regenDisabled ? "disabled" : ""}>${ICON.regen}</button>
-              ${speakAsFieldHtml(line, { disabled: busy })}
-            </div>`;
-          }).join("")}
-        </div>
-      </section>`;
-  }
 
   async function save(mode) {
     const pending = state.questions.some((question) => !question.approved);
@@ -3113,10 +3127,6 @@ export async function mountTeacherHomework(root, options) {
     }
     if (mode === "assigned" && (!state.audioReady || missingVoiceLines().length)) {
       setStatus("bad", "先に「すべての文と問題を確認した。」を押して声を用意してから出してください。");
-      return;
-    }
-    if (mode === "assigned" && retryLinesPending()) {
-      setStatus("bad", `「${RETRY_TAB_LABEL}」もすべてきいて確認してから出してください。`);
       return;
     }
     const classIds = selectedClasses();
@@ -3168,7 +3178,7 @@ export async function mountTeacherHomework(root, options) {
         }
         // Teacher confirmation often uses local IndexedDB. Re-publish clips so students can load them.
         setStatus("ok", "宿題を生徒に送信しています・・・");
-        const voiceLines = [...linesForQuestions(state.questions), ...RETRY_LINES];
+        const voiceLines = [...linesForQuestions(state.questions)];
         // Force re-publish so short/corrupt remote clips cannot block student playback.
         const sync = await syncHomeworkVoiceRemote(voiceLines, options.db, { force: true });
         if (sync.missing.length || sync.failed.length) {
@@ -3289,6 +3299,7 @@ export async function mountTeacherHomework(root, options) {
       lessonText.value = lines.join("\n");
     }
     if (pack.level) studio.querySelector("#hw-level").value = pack.level;
+    if (pack.settings?.types) applyTypeToggles(pack.settings.types);
     studio.querySelector("#hw-due").value = pack.dueOn || "";
     state.audioReady = false;
     state.audioBuilding = false;
@@ -3333,7 +3344,7 @@ export async function mountTeacherHomework(root, options) {
     if (options.initialPack.audioReady) {
       state.audioReady = true;
       state.buildPhase = "audio";
-      const lines = [...linesForQuestions(state.questions), ...RETRY_LINES];
+      const lines = [...linesForQuestions(state.questions)];
       markLinesHeard(lines);
       acceptReusableRetryLines();
     } else if (state.phrasesConfirmed) {
@@ -3401,6 +3412,7 @@ export async function mountTeacherHomework(root, options) {
 
   async function paintClassStudents() {
     const host = studio.querySelector("#hw-class-students");
+    const pills = studio.querySelector("#hw-assign-pills");
     const summary = studio.querySelector("#hw-students-summary");
     if (!host) return;
     const selected = selectedClasses();
@@ -3408,13 +3420,18 @@ export async function mountTeacherHomework(root, options) {
       const input = card.querySelector("[data-class]");
       card.classList.toggle("is-on", Boolean(input?.checked));
     });
+    paintWizardFoot();
     if (!selected.length) {
-      if (summary) summary.textContent = "クラスを選ぶと表示されます";
-      host.innerHTML = `<p class="hw-assign-students-empty">左のクラスにチェックを入れると、予約している生徒が出ます。</p>`;
+      if (summary) summary.hidden = true;
+      if (pills) {
+        pills.hidden = true;
+        pills.innerHTML = "";
+      }
+      host.innerHTML = `<p class="hw-assign-students-empty">クラスを選ぶと配信先が出ます。</p>`;
       return;
     }
     host.innerHTML = `<p class="hw-assign-students-loading">生徒を読み込み中…</p>`;
-    if (summary) summary.textContent = "読み込み中…";
+    if (pills) pills.hidden = true;
     const groups = [];
     for (const classId of selected) {
       const meta = state.classes.find((item) => item.id === classId);
@@ -3430,7 +3447,13 @@ export async function mountTeacherHomework(root, options) {
     // Selection may have changed while awaiting.
     if (selectedClasses().join(",") !== selected.join(",")) return;
     const total = groups.reduce((sum, group) => sum + group.students.length, 0);
-    if (summary) summary.textContent = `${groups.length}クラス · ${total}人`;
+    if (summary) summary.hidden = true;
+    if (pills) {
+      pills.hidden = false;
+      pills.innerHTML = `
+        <span class="hw-assign-pill is-class">${groups.length} クラス</span>
+        <span class="hw-assign-pill is-people">${total} 人</span>`;
+    }
     host.innerHTML = groups.map((group) => `
       <section class="hw-student-group">
         <div class="hw-student-group-head">
@@ -3444,8 +3467,9 @@ export async function mountTeacherHomework(root, options) {
                 <span class="hw-student-name">${escapeHtml(student.name)}</span>
                 <span class="hw-student-index">${index + 1}</span>
               </li>`).join("")}</ul>`
-          : `<p class="hw-assign-students-empty">このクラスに予約している生徒はまだいません。</p>`}
+          : `<p class="hw-assign-students-empty">予約している生徒はまだいません。</p>`}
       </section>`).join("");
+    paintWizardFoot();
   }
 
   function selectableClasses() {
@@ -3479,10 +3503,12 @@ export async function mountTeacherHomework(root, options) {
   }
 
   function classTimeLabel(item) {
+    const parts = item.startsAt ? jstParts(item.startsAt) : null;
+    const date = parts ? `${Number(parts.month)}/${Number(parts.day)}` : "";
     const start = clockLabel(item.startsAt);
     const end = item.endsAt ? clockLabel(item.endsAt) : "";
-    if (start && end && end !== start) return `${start}–${end}`;
-    return start || "時間未定";
+    const time = start && end && end !== start ? `${start}-${end}` : (start || "時間未定");
+    return date ? `${date} ${time}` : time;
   }
 
   function classCountLabel(item) {
@@ -3518,10 +3544,7 @@ export async function mountTeacherHomework(root, options) {
     const shown = queryText ? pool.filter((item) => classHaystack(item).includes(queryText)) : pool;
     const note = studio.querySelector("#hw-class-scope-note");
     if (note) {
-      const who = isOwner && state.classScope === "all" ? "学校のクラス" : "あなたの担当クラス";
-      note.textContent = pool.length
-        ? `${who} · 今日以降 ${pool.length}件`
-        : `${who} · 今日以降`;
+      note.textContent = shown.length ? `${shown.length}件` : "0件";
     }
     const pastCount = state.classes.filter((item) => {
       if (!item.startsAt || item.status === "cancelled" || item.status === "draft") return false;
@@ -3683,7 +3706,7 @@ const ICON = {
   help: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9.6 9.2a2.5 2.5 0 1 1 3.7 2.2c-.8.4-1.3.9-1.3 1.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="16.6" r="1.05" fill="currentColor"/></svg>',
   clock: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
   grid: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></svg>',
-  eye: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>',
+  eye: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12s3.6-6.5 9.5-6.5S21.5 12 21.5 12 17.9 18.5 12 18.5 2.5 12 2.5 12z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="12" r="2.75" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>',
   send: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12 20 4l-6.5 16-2.2-6.3L4 12z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
   users: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.5 18.5c1.2-2.6 3.2-4 5.5-4s4.3 1.4 5.5 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="17" cy="9" r="2.4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M15.2 18.5c.7-1.6 1.8-2.6 3.3-2.9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
   calendar: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 3.5v3M16 3.5v3M4 9.5h16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',

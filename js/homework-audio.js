@@ -5,7 +5,7 @@ import {
   prepareHomeworkVoice,
   stopHomeworkVoice,
   unlockHomeworkAudio,
-} from "./homework-voice-bank.js?v=20261115-onebank";
+} from "./homework-voice-bank.js?v=20261128-nofeedback";
 
 export { unlockHomeworkAudio };
 

@@ -760,9 +760,14 @@ export async function renderReport(root, db, uid, reportOptions = {}) {
   let presentCount = 0;
   let loadToken = 0;
   let sending = false;
+  const openHomework = reportOptions.onOpenHomework || reportOptions.onCreateHomework;
   root.innerHTML = `
     ${teacherReturnBar()}
-    <div class="hw-switch-shell">
+    <div class="hw-switch-shell hw-report-shell">
+      <div class="hw-section-tabs" role="tablist" aria-label="宿題とレポート">
+        <button type="button" class="hw-section-tab" data-section="homework" role="tab" aria-selected="false">宿題</button>
+        <button type="button" class="hw-section-tab is-current" data-section="report" role="tab" aria-selected="true">レポート</button>
+      </div>
       <div class="gc-report-layout">
         <div class="gc-report">
           <div class="gc-pick">
@@ -818,6 +823,9 @@ export async function renderReport(root, db, uid, reportOptions = {}) {
   const reportButton = root.querySelector("#send-report");
   const previewSummary = root.querySelector("#report-preview-summary");
   const previewWords = root.querySelector("#report-preview-words");
+  root.querySelector('[data-section="homework"]')?.addEventListener("click", () => {
+    if (typeof openHomework === "function") openHomework();
+  });
   const setStatus = (kind, text) => {
     status.className = `gc-save-note${kind ? ` is-${kind}` : ""}`;
     status.textContent = text || "";
@@ -2400,6 +2408,12 @@ export async function renderSchoolPanel(root, action) {
   root._stopAttendance = null;
   root._confirmLeave = null;
   document.getElementById("platform-hub")?.classList.remove("is-hw-focus");
+  try {
+    const { setHomeworkStudioFocus } = await import("./homework-library.js?v=20261129-immersive7");
+    setHomeworkStudioFocus(false);
+  } catch {
+    document.getElementById("platform-hub")?.classList.remove("is-hw-studio-focus", "is-hw-chrome-open");
+  }
   root.hidden = false;
   const db = getFirestore();
   const uid = getAuth().currentUser.uid;
@@ -2432,27 +2446,28 @@ export async function renderSchoolPanel(root, action) {
     return;
   }
   if (action === "assign-homework") {
-    const { mountHomeworkHub } = await import("./homework-library.js?v=20261116-qplay");
+    const { mountHomeworkHub } = await import("./homework-library.js?v=20261129-immersive7");
     const me = await getDoc(doc(db, "users", uid));
     const role = me.data()?.role || "";
-    const openHub = ({ landing = false } = {}) => {
+    const openHub = ({ skipResume = false } = {}) => {
       root._stopAttendance?.();
       return mountHomeworkHub(root, {
         db,
         uid,
         role,
         callFunction,
-        ...(landing ? { initialView: "landing", skipResume: true } : {}),
+        initialView: "library",
+        skipResume,
         openReport: () => {
           root._stopAttendance?.();
           return renderReport(root, db, uid, {
-            onCreateHomework: () => openHub({ landing: true }),
+            onCreateHomework: () => openHub({ skipResume: true }),
           });
         },
       });
     };
-    // Left-nav always opens the homework/report top page.
-    await openHub({ landing: true });
+    // Left-nav opens the homework library (reports available via in-page tab).
+    await openHub();
     return;
   }
   if (action === "my-homework") {
@@ -3250,7 +3265,7 @@ function renderQuiz(root, { host, uid }) {
 
 async function playPackHomework(root, assignmentId, uid, extras = {}) {
   const [{ mountHomeworkPlayer }, { gradeAnswer }] = await Promise.all([
-    import("./homework-play.js?v=20261116-qplay"),
+    import("./homework-play.js?v=20261129-immersive7"),
     import("./homework-engine.js?v=20261113-lesson"),
   ]);
   const db = getFirestore();
@@ -3307,9 +3322,13 @@ async function playPackHomework(root, assignmentId, uid, extras = {}) {
       }
       return remote;
     },
-    finish: async () => {
+    finish: async (payload = {}) => {
       await Promise.allSettled(pendingSync);
-      return callFunction("finishHomework", { assignmentId });
+      return callFunction("finishHomework", {
+        assignmentId,
+        stars: Number(payload.stars) || 0,
+        reviewUsed: Boolean(payload.reviewUsed),
+      });
     },
     onClose: () => {
       if (typeof extras.onClose === "function") extras.onClose();

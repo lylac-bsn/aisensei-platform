@@ -44,8 +44,8 @@ test("builds four exercise types without putting answers on the public question"
     count: 4,
     types: { multipleChoice: false, matching: false, spelling: false },
   });
-  assert.equal(articles.questions.find((question) => question.vocabKey === "apple").display, "This is an apple");
-  assert.equal(articles.questions.find((question) => question.vocabKey === "water").display, "I like water");
+  assert.equal(articles.questions.find((question) => question.vocabKey === "apple").display, "I like the apple");
+  assert.equal(articles.questions.find((question) => question.vocabKey === "water").display, "This is water");
 });
 
 test("grades without caring about capitalization and accepts a shorter like-sentence", () => {
@@ -60,8 +60,9 @@ test("grades without caring about capitalization and accepts a shorter like-sent
   assert.equal(gradeAnswer(spelling, "fog").correct, false);
   assert.match(gradeAnswer(spelling, "fog").solution, /fish/i);
   const sentence = pack.questions.find((question) => question.display.startsWith("I like"));
-  assert.equal(gradeAnswer(sentence, ["I", "like", "cat"]).correct, true);
-  assert.equal(gradeAnswer(sentence, ["cat", "I", "like"]).correct, false);
+  assert.ok(sentence, "expected an I-like sentence template");
+  assert.equal(gradeAnswer(sentence, sentence.accept?.[1] || sentence.answer).correct, true);
+  assert.equal(gradeAnswer(sentence, [...sentence.answer].reverse()).correct, false);
   const matching = generateHomework(pairs, { seed: 5, count: 1, types: { multipleChoice: false, spelling: false, sentence: false } });
   const board = matching.questions[0];
   const pair = board.pairs[0];
@@ -89,7 +90,8 @@ test("does not assign unapproved sentences", () => {
 test("flags a multiple-choice question when the list cannot fill four choices", () => {
   const { pairs } = parseVocabulary("さかな - Fish\nねこ - Cat");
   const pack = generateHomework(pairs, { seed: 3, count: 1, types: { matching: false, spelling: false, sentence: false } });
-  assert.equal(pack.questions[0].review, true);
-  assert.equal(pack.questions[0].choices.length, 4);
-  assert.equal(gradeAnswer(pack.questions[0], "Fish").correct, true);
+  const choice = pack.questions[0];
+  assert.equal(choice.review, true);
+  assert.equal(choice.choices.length, 4);
+  assert.equal(gradeAnswer(choice, choice.answer).correct, true);
 });

@@ -7,8 +7,8 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@400;500;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/style.css?v=20261106-teacher">
-    <link rel="stylesheet" href="css/hub.css?v=20261106-cal">
+    <link rel="stylesheet" href="css/style.css?v=20261129-immersive7">
+    <link rel="stylesheet" href="css/hub.css?v=20261129-immersive7">
     <script>
         (function () {
             try {
@@ -21,8 +21,8 @@
             } catch (error) { /* leave the page usable */ }
         })();
     </script>
-    <link rel="stylesheet" href="css/teacher.css?v=20261106-teacher6">
-    <link rel="stylesheet" href="css/homework.css?v=20261116-btnwidth">
+    <link rel="stylesheet" href="css/teacher.css?v=20261128-nofit">
+    <link rel="stylesheet" href="css/homework.css?v=20261129-immersive7">
     <link rel="stylesheet" href="css/collab.css?v=20261031-hw-voicefix">
     <link rel="icon" href="images/tab-logo.png" type="image/png">
     <script src="js/vendor/matter.min.js"></script>
@@ -77,10 +77,20 @@
     </div>
 
     <main id="platform-hub" class="platform-hub gc-app" hidden>
+        <button type="button" class="gc-nav-scrim" id="gc-nav-scrim" hidden aria-label="メニューを閉じる"></button>
         <aside class="gc-side" id="gc-side">
-            <p class="gc-brand">Gamecollege</p>
+            <div class="gc-side-head">
+                <div class="gc-brand-block">
+                    <p class="gc-brand">Gamecollege</p>
+                    <p class="gc-brand-sub">Teacher Workspace</p>
+                </div>
+                <button type="button" id="gc-side-toggle" class="gc-side-toggle" aria-label="サイドバーをたたむ" aria-expanded="true" title="サイドバーをたたむ">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+                </button>
+            </div>
+            <p class="gc-side-label">メニュー</p>
             <nav class="gc-nav-list" aria-label="メインメニュー">
-                <button type="button" class="gc-nav" id="hub-home" data-hub-home>
+                <button type="button" class="gc-nav" id="hub-home" data-hub-home data-hub-label="ホーム">
                     <span>ホーム</span>
                 </button>
                 <div id="hub-student" hidden>
@@ -103,15 +113,37 @@
                     <button type="button" class="gc-nav" data-hub-action="assign-homework" data-hub-label="宿題とレポート"><span>宿題とレポート</span></button>
                     <button type="button" id="hub-ticket-settings" class="gc-nav gc-owner-only" data-hub-action="ticket-settings" data-hub-label="チケット" hidden><span>チケット</span></button>
                     <button type="button" class="gc-nav" data-hub-action="quiz" data-hub-label="COllAB"><span>COllAB</span></button>
-                    <a class="gc-nav" href="admin.html"><span>管理画面</span></a>
+                    <a class="gc-nav" href="admin.html" data-hub-label="管理画面"><span>管理画面</span></a>
                 </div>
             </nav>
+            <div class="gc-side-bottom">
+                <div class="gc-side-foot" aria-hidden="true">
+                    <img class="gc-side-mascot" src="images/fukurou.svg" alt="">
+                    <div class="gc-side-foot-copy">
+                        <strong>Learny先生</strong>
+                        <p>今日も頑張りましょう！</p>
+                    </div>
+                </div>
+                <div class="gc-side-account">
+                    <div class="gc-user">
+                        <span id="hub-user-avatar" class="gc-user-avatar" aria-hidden="true">?</span>
+                        <div class="gc-user-meta">
+                            <strong id="hub-user-name">アカウント</strong>
+                            <span id="hub-role-label"></span>
+                        </div>
+                    </div>
+                    <button type="button" id="hub-logout" class="gc-side-logout">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5H6a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h4M14 16l4-4-4-4M18 12H9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                        <span>ログアウト</span>
+                    </button>
+                </div>
+            </div>
         </aside>
         <div class="gc-main">
             <header class="gc-top">
                 <button type="button" id="gc-menu" class="gc-icon-btn" aria-label="メニュー">☰</button>
                 <h1 id="hub-page-title">ホーム</h1>
-                <div class="gc-user">
+                <div class="gc-top-utils">
                     <div class="gc-bell-wrap">
                         <button type="button" id="hub-bell" class="gc-bell" hidden aria-label="通知" aria-expanded="false">
                             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 7 3 7 3 7H3s3 0 3-7"/><path d="M10 19a2 2 0 0 0 4 0"/></svg>
@@ -119,15 +151,9 @@
                         </button>
                         <div id="hub-bell-panel" class="gc-bell-panel" hidden></div>
                     </div>
-                    <span id="hub-user-avatar" class="gc-user-avatar" aria-hidden="true">?</span>
-                    <div class="gc-user-meta">
-                        <strong id="hub-user-name">アカウント</strong>
-                        <span id="hub-role-label"></span>
-                    </div>
                     <button type="button" id="hub-sfx" class="gc-sfx" aria-pressed="true" aria-label="効果音オン">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6.5 9H3v6h3.5l4.5 4V5Z"/><path d="M15 9.5a4 4 0 0 1 0 5"/><path d="M18 7a7.5 7.5 0 0 1 0 10"/></svg>
                     </button>
-                    <button type="button" id="hub-logout" class="gc-text-btn">ログアウト</button>
                 </div>
             </header>
             <div class="gc-workspace">
@@ -146,13 +172,19 @@
                     </div>
                     <div id="hub-panel-platform" hidden></div>
                 </section>
+                <div id="hub-loading" class="gc-loading" hidden aria-hidden="true">
+                    <div class="gc-loading-card" role="status" aria-live="polite" aria-busy="true">
+                        <span class="gc-loading-spin" aria-hidden="true"></span>
+                        <p class="gc-loading-text">よみこみ中…</p>
+                    </div>
+                </div>
             </div>
         </div>
     </main>
 
     <div id="level-selection-overlay" class="level-selection-overlay" hidden></div>
 
-    <script type="module" src="js/app.js?v=20261116-qplay"></script>
+    <script type="module" src="js/app.js?v=20261129-immersive7"></script>
 
     <div id="fixed-corner-logo">
         <img src="images/Growbuddy.png" alt="Growbuddy">

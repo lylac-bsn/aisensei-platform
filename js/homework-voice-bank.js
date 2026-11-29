@@ -5,7 +5,7 @@
  * Kore voice) when a teacher creates homework, then played from memory /
  * IndexedDB / Firestore. No Live / WebSocket path.
  */
-import { cacheKey, isShortVocabLine, isTrivialVoiceLine, linesForQuestions, readingMatches } from "./homework-voice-lines.js?v=20261101-tts";
+import { cacheKey, isShortVocabLine, isTrivialVoiceLine, linesForQuestions, readingMatches } from "./homework-voice-lines.js?v=20261128-nofeedback";
 
 export { cacheKey, isShortVocabLine, isTrivialVoiceLine, linesForQuestions, readingMatches };
 
