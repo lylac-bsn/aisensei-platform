@@ -4,6 +4,11 @@
  * Primary: Cloud Text-to-Speech Chirp 3 HD (Kore) — ~0.5–1s/line when warm.
  * Fallback: Vertex Gemini TTS (gemini-2.5-flash-tts) — ~2.5–4s/line.
  *
+ * Naturalness knobs (kids English / Japanese vocab):
+ * - Slightly slower Chirp pace (SPEAKING_RATE)
+ * - Light punctuation crafting so Chirp gets sentence intonation
+ * - Gemini fallback gets an explicit warm-teacher style prompt
+ *
  * Measured bottleneck was Gemini TTS itself, not Firestore sync.
  */
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
@@ -14,6 +19,8 @@ const PROJECT_ID = process.env.GCLOUD_PROJECT || process.env.GCP_PROJECT || "ai-
 const VERTEX_LOCATION = "us-central1";
 const GEMINI_TTS_MODEL = "gemini-2.5-flash-tts";
 const VOICE = "Kore";
+/** Slightly under 1.0 — clearer for children without sounding dragged. Chirp 3 HD supports 0.25–2.0. */
+const SPEAKING_RATE = 0.92;
 const MAX_TEXTS = 48;
 const MAX_TEXT_LEN = 160;
 const CONCURRENCY = 8;
@@ -49,6 +56,34 @@ function cleanText(value) {
 
 function voiceLang(text) {
   return /[\u3040-\u30ff\u4e00-\u9fff]/.test(text) ? "ja-JP" : "en-US";
+}
+
+/**
+ * Shape display/speak-as text so Chirp gets clearer pacing.
+ * Short chips ("Cat", "あ") stay unchanged; phrase lines get end punctuation.
+ */
+function craftSpoken(text, lang) {
+  const spoken = cleanText(text);
+  if (!spoken) return spoken;
+  if (/[.!?…。！？]$/.test(spoken)) return spoken;
+  const japanese = String(lang || "").startsWith("ja");
+  const chars = [...spoken.replace(/\s+/g, "")].length;
+  // Single vocab chips should not become full sentences.
+  if (japanese) {
+    if (chars <= 4) return spoken;
+    return `${spoken}。`;
+  }
+  if (!/\s/.test(spoken) && spoken.length <= 12) return spoken;
+  return `${spoken}.`;
+}
+
+/** Gemini TTS style wrapper — instruction stays outside the spoken quote. */
+function geminiStylePrompt(spoken, lang) {
+  const japanese = String(lang || "").startsWith("ja");
+  const style = japanese
+    ? "Speak warmly and clearly like a friendly Japanese teacher helping children. Natural pacing, gentle tone."
+    : "Speak warmly and clearly like a friendly English teacher helping Japanese children. Natural pacing, gentle tone, easy to follow.";
+  return `${style}\n"${spoken}"`;
 }
 
 let refreshInFlight = null;
@@ -124,6 +159,7 @@ function spokenLang(displayText, spokenText) {
 
 async function synthesizeChirp(spoken, token, { lang } = {}) {
   const languageCode = lang || voiceLang(spoken);
+  const crafted = craftSpoken(spoken, languageCode);
   const started = Date.now();
   const response = await fetch("https://texttospeech.googleapis.com/v1/text:synthesize", {
     method: "POST",
@@ -133,7 +169,7 @@ async function synthesizeChirp(spoken, token, { lang } = {}) {
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      input: { text: spoken },
+      input: { text: crafted },
       voice: {
         languageCode,
         name: `${languageCode}-Chirp3-HD-${VOICE}`,
@@ -141,6 +177,9 @@ async function synthesizeChirp(spoken, token, { lang } = {}) {
       audioConfig: {
         audioEncoding: "LINEAR16",
         sampleRateHertz: SAMPLE_RATE,
+        speakingRate: SPEAKING_RATE,
+        // Small speaker profile keeps kids' device playback clearer.
+        effectsProfileId: ["small-bluetooth-speaker-class-device"],
       },
     }),
   });
@@ -164,7 +203,9 @@ async function synthesizeChirp(spoken, token, { lang } = {}) {
   return { pcm: pcm.toString("base64"), engine: "chirp3-hd", ms, lang: languageCode };
 }
 
-async function synthesizeGemini(spoken, token) {
+async function synthesizeGemini(spoken, token, { lang } = {}) {
+  const languageCode = lang || voiceLang(spoken);
+  const crafted = craftSpoken(spoken, languageCode);
   const started = Date.now();
   const url = `https://${VERTEX_LOCATION}-aiplatform.googleapis.com/v1beta1/projects/${PROJECT_ID}/locations/${VERTEX_LOCATION}/publishers/google/models/${GEMINI_TTS_MODEL}:generateContent`;
   const response = await fetch(url, {
@@ -175,7 +216,7 @@ async function synthesizeGemini(spoken, token) {
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      contents: [{ role: "user", parts: [{ text: spoken }] }],
+      contents: [{ role: "user", parts: [{ text: geminiStylePrompt(crafted, languageCode) }] }],
       generationConfig: {
         responseModalities: ["AUDIO"],
         speechConfig: {
@@ -205,7 +246,7 @@ async function synthesizeGemini(spoken, token) {
     err.ms = ms;
     throw err;
   }
-  return { pcm: pcm.toString("base64"), engine: GEMINI_TTS_MODEL, ms };
+  return { pcm: pcm.toString("base64"), engine: GEMINI_TTS_MODEL, ms, lang: languageCode };
 }
 
 async function synthesizeOne(displayText, spokenText) {
@@ -231,10 +272,10 @@ async function synthesizeOne(displayText, spokenText) {
       message: chirpError?.message,
     });
     try {
-      return await synthesizeGemini(spoken, token);
+      return await synthesizeGemini(spoken, token, { lang });
     } catch (geminiError) {
       if (geminiError?.status !== 401) throw geminiError;
-      return synthesizeGemini(spoken, await getAccessToken({ force: true }));
+      return synthesizeGemini(spoken, await getAccessToken({ force: true }), { lang });
     }
   }
 }
@@ -335,6 +376,7 @@ exports.synthesizeHomeworkVoice = onCall(
       model: "chirp3-hd",
       fallbackModel: GEMINI_TTS_MODEL,
       voice: VOICE,
+      speakingRate: SPEAKING_RATE,
       rate: SAMPLE_RATE,
       timing: {
         authMs,
@@ -345,3 +387,6 @@ exports.synthesizeHomeworkVoice = onCall(
     };
   },
 );
+
+exports.craftSpoken = craftSpoken;
+exports.SPEAKING_RATE = SPEAKING_RATE;

@@ -547,6 +547,8 @@ exports.getSentHomeworkDetail = onCall({ region: REGION }, async (request) => {
         vocabKey: clean(attempt?.vocabKey || question.vocabKey, 80),
       };
     });
+    const firstCorrectCount = attempts.filter((row) => row.firstCorrect === true).length;
+    const firstAttempted = attempts.filter((row) => row.firstCorrect !== null).length;
     return {
       id: studentId,
       name: nameById[studentId] || "生徒",
@@ -556,6 +558,10 @@ exports.getSentHomeworkDetail = onCall({ region: REGION }, async (request) => {
       percent,
       correctCount,
       total,
+      stars: Math.max(0, Math.round(Number(progress?.stars) || 0)),
+      reviewCompleted: Boolean(progress?.reviewCompleted),
+      firstCorrectCount,
+      firstAttempted,
       timeSpentMs: Number(progress?.timeSpentMs) || 0,
       struggleVocab: Array.isArray(progress?.struggleVocab) ? progress.struggleVocab.slice(0, 12) : [],
       updatedAt: millisOf(progress?.updatedAt),
@@ -606,6 +612,11 @@ exports.getSentHomeworkDetail = onCall({ region: REGION }, async (request) => {
   const avgPercent = students.length
     ? Math.round(students.reduce((sum, row) => sum + (row.percent || 0), 0) / students.length)
     : 0;
+  const completedWithStars = students.filter((row) => row.completed && Number(row.stars) > 0);
+  const avgStars = completedWithStars.length
+    ? Math.round(completedWithStars.reduce((sum, row) => sum + (row.stars || 0), 0) / completedWithStars.length)
+    : 0;
+  const totalStars = students.reduce((sum, row) => sum + (row.stars || 0), 0);
 
   let teacherName = clean(data.creatorName, 40) || "先生";
   const teacherId = clean(data.teacherId, 128);
@@ -640,6 +651,8 @@ exports.getSentHomeworkDetail = onCall({ region: REGION }, async (request) => {
       startedCount,
       notStartedCount: Math.max(0, assigneeIds.length - startedCount),
       avgPercent,
+      avgStars,
+      totalStars,
     },
     students,
     questions: questionStats,
@@ -1172,17 +1185,35 @@ exports.finishHomework = onCall({ region: REGION }, async (request) => {
   const correctCount = data.correctCount || 0;
   const percent = total ? Math.round((correctCount / total) * 100) : 0;
   const bonus = percent === 100 && !data.perfectBonusGranted ? 20 : 0;
+  // Session stars are earned client-side (streak + luck). Cap on write to limit abuse.
+  const starsCap = Math.max(500, total * 120);
+  const incomingStars = Math.round(Number(request.data?.stars));
+  const stars = Number.isFinite(incomingStars)
+    ? Math.max(0, Math.min(incomingStars, starsCap))
+    : Math.max(0, Math.round(Number(data.stars) || 0));
+  const reviewCompleted = Boolean(request.data?.reviewUsed) || Boolean(data.reviewCompleted);
   await progressRef.set({
     completed: true,
-    finishedAt: FieldValue.serverTimestamp(),
+    finishedAt: data.finishedAt || FieldValue.serverTimestamp(),
     percent,
     correctCount,
     total,
+    stars,
+    reviewCompleted,
     perfectBonusGranted: Boolean(data.perfectBonusGranted) || percent === 100,
     updatedAt: FieldValue.serverTimestamp(),
   }, { merge: true });
   if (bonus) await db().collection("users").doc(user.uid).set({ xp: FieldValue.increment(bonus) }, { merge: true });
-  return { completed: true, percent, correct: correctCount, total, struggle: data.struggleVocab || [], xp: bonus };
+  return {
+    completed: true,
+    percent,
+    correct: correctCount,
+    total,
+    stars,
+    reviewCompleted,
+    struggle: data.struggleVocab || [],
+    xp: bonus,
+  };
 });
 
 exports.submitHomework = onCall({ region: REGION }, async (request) => {

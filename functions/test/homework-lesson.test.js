@@ -37,9 +37,10 @@ test("builds both multiple-choice directions and word order from a lesson phrase
   assert.equal(built.warnings.some((warning) => warning.includes("同じ英語")), true);
 
   const phrase = built.questions.filter((question) => question.lessonEn === "I need wood.");
-  assert.equal(phrase.length, 3);
+  assert.equal(phrase.length, 4);
   const jaToEn = phrase.find((question) => question.lessonKind === "ja-to-en");
   const enToJa = phrase.find((question) => question.lessonKind === "en-to-ja");
+  const spelling = phrase.find((question) => question.lessonKind === "spelling");
   const order = phrase.find((question) => question.lessonKind === "order");
   assert.equal(jaToEn.answer, "I need wood.");
   assert.equal(jaToEn.choices.filter((choice) => choice.toLowerCase() === "i need wood.").length, 1);
@@ -47,12 +48,13 @@ test("builds both multiple-choice directions and word order from a lesson phrase
   assert.equal(enToJa.answer, "木がひつよう");
   assert.equal(enToJa.promptEn, "I need wood.");
   assert.equal(enToJa.choices.filter((choice) => choice === "木がひつよう").length, 1);
+  assert.equal(spelling.type, "spelling");
   assert.deepEqual(order.answer, ["I", "need", "wood"]);
   assert.equal(order.type, "sentence");
   assert.equal(phrase.every((question) => question.source === "lesson" && question.approved === false), true);
 
   const word = built.questions.filter((question) => question.lessonEn === "wood");
-  assert.equal(word.length, 2);
+  assert.equal(word.length, 3);
   assert.equal(word.some((question) => question.type === "sentence"), false);
 
   const packed = preparePack(built.questions);

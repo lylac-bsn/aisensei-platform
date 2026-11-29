@@ -169,7 +169,7 @@ const ICONS = {
 
 export async function renderHome(dash, role, displayName) {
   if (role === "admin" || role === "owner") {
-    const { renderTeacherHome } = await import("./teacher-home.js?v=20261106-teacher");
+    const { renderTeacherHome } = await import("./teacher-home.js?v=20261128-shellfix");
     await renderTeacherHome(dash, role, displayName);
     return;
   }

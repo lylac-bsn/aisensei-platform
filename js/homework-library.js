@@ -1,15 +1,43 @@
 import { collection, doc, getDoc, getDocs, query, where } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-firestore.js";
 import { generateHomework, gradeAnswer, toPublic } from "./homework-engine.js?v=20261113-lesson";
 import { confirmAction } from "./ui-confirm.js?v=20261031-hw-voicefix";
-import { linesForQuestions, syncHomeworkVoiceRemote } from "./homework-voice-bank.js?v=20261115-onebank";
-import { unlockHomeworkAudio } from "./homework-audio.js?v=20261116-qplay";
+import { linesForQuestions, syncHomeworkVoiceRemote } from "./homework-voice-bank.js?v=20261128-nofeedback";
+import { unlockHomeworkAudio } from "./homework-audio.js?v=20261128-nofeedback";
 import { homeworkClass, setHomeworkClass } from "./teacher-context.js?v=20261106-teacher";
-import { RETRY_LINES } from "./homework-voice-lines.js?v=20261101-tts";
+import { withHubLoading } from "./hub-loading.js?v=20261129-immersive7";
 
-const CACHE = "20261116-qplay";
+const CACHE = "20261129-immersive7";
 const RESUME_KEY = "gc-hw-resume";
 const HUB_ACTION_KEY = "gc-hub-action";
 const HISTORY_KIND = "gcHwHub";
+
+/**
+ * Homework studio focus: collapse the desktop sidebar rail (no overlay/scrim).
+ * Account controls stay in the sidebar; header utilities stay in the top bar.
+ */
+export function setHomeworkStudioFocus(on) {
+  const hub = document.getElementById("platform-hub");
+  if (!hub) return;
+
+  // Drop legacy overlay chrome if a prior session left it behind.
+  hub.querySelector(".gc-hw-chrome-toggle")?.remove();
+  hub.querySelector(".gc-hw-chrome-scrim")?.remove();
+  hub.querySelector(".gc-side-user-slot")?.remove();
+
+  const toggle = document.getElementById("gc-side-toggle");
+  if (on) {
+    hub.classList.add("is-hw-studio-focus", "is-side-collapsed");
+    hub.classList.remove("is-hw-chrome-open", "is-nav-open");
+    if (toggle) {
+      toggle.setAttribute("aria-expanded", "false");
+      toggle.setAttribute("aria-label", "サイドバーをひらく");
+      toggle.title = "サイドバーをひらく";
+    }
+    return;
+  }
+
+  hub.classList.remove("is-hw-studio-focus", "is-hw-chrome-open");
+}
 
 function readHwResume() {
   try {
@@ -54,6 +82,8 @@ const ICONS = {
   book: `<svg class="hw-ico hw-ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5.8A2.8 2.8 0 0 1 7.8 3H19v15.5H7.8A2.8 2.8 0 0 0 5 21.3V5.8Z" fill="currentColor" opacity=".18"/><path d="M7.8 3H19v15.5H7.8A2.8 2.8 0 0 1 5 15.7V5.8A2.8 2.8 0 0 1 7.8 3Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 7.2h7.2M9 10.4h5.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`,
   layers: `<svg class="hw-ico hw-ico-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.2 3.8 8.5 12 12.8l8.2-4.3L12 4.2Z" fill="currentColor" opacity=".2"/><path d="M12 4.2 3.8 8.5 12 12.8l8.2-4.3L12 4.2Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M3.8 12.2 12 16.5l8.2-4.3M3.8 15.8 12 20.1l8.2-4.3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   person: `<svg class="hw-ico hw-ico-sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.2" r="3.2" fill="currentColor" opacity=".25"/><circle cx="12" cy="8.2" r="3.2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M5.5 18.8c1.4-3 3.7-4.5 6.5-4.5s5.1 1.5 6.5 4.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>`,
+  filter: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="9" cy="6" r="1.7" fill="currentColor"/><circle cx="15" cy="12" r="1.7" fill="currentColor"/><circle cx="12" cy="18" r="1.7" fill="currentColor"/></svg>`,
+  draft: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7.5A1.5 1.5 0 0 0 6 4.5v15A1.5 1.5 0 0 0 7.5 21h9a1.5 1.5 0 0 0 1.5-1.5V8.5L14 3Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M14 3v5.5h5.5M9 12.5h6M9 16h4.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
 };
 
 const TYPE_FILTERS = [
@@ -241,16 +271,15 @@ export async function mountHomeworkHub(root, options) {
     window.removeEventListener("popstate", root._hwHubPopstate);
     root._hwHubPopstate = null;
   }
+  // Library / landing are normal hub screens — restore chrome if we left the studio.
+  if (options.initialView !== "studio") setHomeworkStudioFocus(false);
 
   const resume = options.skipResume ? null : readHwResume();
   const resumeView = resume?.view;
-  const startView = options.initialView === "library"
-    || options.initialView === "assign"
-    || options.initialView === "landing"
-    ? options.initialView
-    : (resumeView === "library" || resumeView === "assign" || resumeView === "studio"
-      ? "library"
-      : "landing");
+  // Homework ↔ Report switch via in-page tabs (no separate landing chooser).
+  const startView = options.initialView === "assign" || resumeView === "assign"
+    ? "assign"
+    : "library";
   const isOwner = options.role === "owner";
   const startTab = ["all", "official", "mine", "sent", ...(isOwner ? ["teachers"] : [])].includes(options.initialTab)
     ? options.initialTab
@@ -284,6 +313,7 @@ export async function mountHomeworkHub(root, options) {
     teacherLoading: false,
     teacherError: "",
     mineScope: "published",
+    selecting: false,
     selectedIds: new Set(),
   };
 
@@ -339,11 +369,7 @@ export async function mountHomeworkHub(root, options) {
 
   const paint = async ({ historyMode = "push" } = {}) => {
     if (state.view === "landing") {
-      rememberView("landing");
-      hub.innerHTML = landingHtml();
-      bindLanding();
-      syncHubHistory("landing", { mode: historyMode });
-      return;
+      state.view = "library";
     }
     if (state.view === "assign" && state.selected) {
       rememberView("assign", { selectedId: state.selected.id });
@@ -374,39 +400,12 @@ export async function mountHomeworkHub(root, options) {
     syncHubHistory("library", { mode: historyMode });
   };
 
-  function landingHtml() {
+  function sectionTabsHtml(active = "homework") {
     return `
-      <header class="hw-page-head">
-        <div>
-          <h2>宿題とレポート</h2>
-          <p class="hw-lead">宿題ライブラリで配信するか、レポートで学習の様子を確認しましょう。</p>
-        </div>
-      </header>
-      <div class="hw-hub-cards">
-        <button type="button" class="hw-hub-card is-homework" data-hub-go="library">
-          <span class="hw-hub-card-icon" aria-hidden="true">${ICONS.books}</span>
-          <strong>宿題</strong>
-          <small>宿題の作成・管理・配信</small>
-        </button>
-        <button type="button" class="hw-hub-card is-report" data-hub-go="report">
-          <span class="hw-hub-card-icon" aria-hidden="true">${ICONS.chart}</span>
-          <strong>レポート</strong>
-          <small>生徒の学習状況を確認</small>
-        </button>
+      <div class="hw-section-tabs" role="tablist" aria-label="宿題とレポート">
+        <button type="button" class="hw-section-tab${active === "homework" ? " is-current" : ""}" data-section="homework" role="tab" aria-selected="${active === "homework" ? "true" : "false"}">宿題</button>
+        <button type="button" class="hw-section-tab${active === "report" ? " is-current" : ""}" data-section="report" role="tab" aria-selected="${active === "report" ? "true" : "false"}">レポート</button>
       </div>`;
-  }
-
-  function tabCounts() {
-    const all = state.items.filter((item) => item.official || item.teacherId === options.uid || item.published);
-    const official = state.items.filter((item) => item.official);
-    const mine = state.items.filter((item) => isMinePublished(item));
-    return {
-      all: all.length,
-      official: official.length,
-      mine: mine.length,
-      sent: state.sentItems.length,
-      teachers: state.teacherItems.length,
-    };
   }
 
   function classContextBanner() {
@@ -423,14 +422,9 @@ export async function mountHomeworkHub(root, options) {
   }
 
   function libraryHtml() {
-    const counts = tabCounts();
     return `
       <div class="hw-lib">
-        <nav class="hw-lib-crumb" aria-label="パンくず">
-          <button type="button" class="hw-lib-crumb-link" data-lib="landing">宿題・レポート</button>
-          <span aria-hidden="true">/</span>
-          <span>宿題</span>
-        </nav>
+        ${sectionTabsHtml("homework")}
         ${classContextBanner()}
         <header class="hw-lib-hero">
           <div class="hw-lib-hero-copy">
@@ -450,40 +444,48 @@ export async function mountHomeworkHub(root, options) {
             <input id="hw-lib-q" type="search" placeholder="宿題のタイトルやキーワードで検索..." aria-label="宿題を検索" autocomplete="off">
             <button type="button" class="hw-lib-search-clear" id="hw-lib-clear" hidden aria-label="検索をクリア">×</button>
           </label>
-          <div class="hw-lib-filters">
-            <label class="hw-lib-filter">
-              <span class="visually-hidden">レベル</span>
-              <select id="hw-lib-level" aria-label="難易度で絞り込み">
-                <option value="all">すべてのレベル</option>
-                <option value="beginner">Beginner</option>
-                <option value="intermediate">Intermediate</option>
-                <option value="advanced">Advanced</option>
-              </select>
-            </label>
-            <label class="hw-lib-filter">
-              <span class="visually-hidden">問題形式</span>
-              <select id="hw-lib-type" aria-label="問題形式で絞り込み">
-                ${TYPE_FILTERS.map((row) => `<option value="${row.id}">${escapeHtml(row.label)}</option>`).join("")}
-              </select>
-            </label>
-            <label class="hw-lib-filter">
-              <span class="visually-hidden">並び替え</span>
-              <select id="hw-lib-sort" aria-label="並び替え">
-                <option value="recent">新しい順</option>
-                <option value="alpha">名前順</option>
-              </select>
-            </label>
+          <div class="hw-lib-filter-wrap">
+            <button type="button" class="hw-lib-filter-btn" id="hw-lib-filter-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="hw-lib-filter-panel" title="絞り込み・並び替え" aria-label="絞り込み・並び替え">
+              <span class="hw-lib-filter-ico" aria-hidden="true">${ICONS.filter}</span>
+              <span class="hw-lib-filter-badge" id="hw-lib-filter-badge" hidden>0</span>
+            </button>
+            <div class="hw-lib-filter-panel" id="hw-lib-filter-panel" hidden role="dialog" aria-label="絞り込み・並び替え">
+              <p class="hw-lib-filter-panel-title">絞り込み・並び替え</p>
+              <label class="hw-lib-filter-field">
+                <span>レベル</span>
+                <select id="hw-lib-level" aria-label="難易度で絞り込み">
+                  <option value="all">すべてのレベル</option>
+                  <option value="beginner">Beginner</option>
+                  <option value="intermediate">Intermediate</option>
+                  <option value="advanced">Advanced</option>
+                </select>
+              </label>
+              <label class="hw-lib-filter-field">
+                <span>問題形式</span>
+                <select id="hw-lib-type" aria-label="問題形式で絞り込み">
+                  ${TYPE_FILTERS.map((row) => `<option value="${row.id}">${escapeHtml(row.label)}</option>`).join("")}
+                </select>
+              </label>
+              <label class="hw-lib-filter-field">
+                <span>並び替え</span>
+                <select id="hw-lib-sort" aria-label="並び替え">
+                  <option value="recent">新しい順</option>
+                  <option value="alpha">名前順</option>
+                </select>
+              </label>
+              <button type="button" class="hw-lib-filter-reset" id="hw-lib-filter-reset">リセット</button>
+            </div>
           </div>
         </div>
         <div class="hw-lib-tabs" role="tablist" aria-label="宿題ライブラリ">
-          <button type="button" class="hw-lib-tab${state.tab === "all" ? " is-current" : ""}" data-tab="all" role="tab">すべて <em>${counts.all}</em></button>
-          <button type="button" class="hw-lib-tab${state.tab === "official" ? " is-current" : ""}" data-tab="official" role="tab">公式テンプレート <em>${counts.official}</em></button>
-          <button type="button" class="hw-lib-tab${state.tab === "mine" ? " is-current" : ""}" data-tab="mine" role="tab">マイライブラリ <em>${counts.mine}</em></button>
-          <button type="button" class="hw-lib-tab${state.tab === "sent" ? " is-current" : ""}" data-tab="sent" role="tab">送信済み <em>${counts.sent}</em></button>
-          ${isOwner ? `<button type="button" class="hw-lib-tab${state.tab === "teachers" ? " is-current" : ""}" data-tab="teachers" role="tab">先生の宿題リスト <em>${counts.teachers}</em></button>` : ""}
+          <button type="button" class="hw-lib-tab${state.tab === "all" ? " is-current" : ""}" data-tab="all" role="tab">すべて</button>
+          <button type="button" class="hw-lib-tab${state.tab === "official" ? " is-current" : ""}" data-tab="official" role="tab">公式テンプレート</button>
+          <button type="button" class="hw-lib-tab${state.tab === "mine" ? " is-current" : ""}" data-tab="mine" role="tab">マイライブラリ</button>
+          <button type="button" class="hw-lib-tab${state.tab === "sent" ? " is-current" : ""}" data-tab="sent" role="tab">送信済み</button>
+          ${isOwner ? `<button type="button" class="hw-lib-tab${state.tab === "teachers" ? " is-current" : ""}" data-tab="teachers" role="tab">先生の宿題リスト</button>` : ""}
         </div>
         <div class="hw-mine-toolbar" id="hw-mine-toolbar" ${state.tab === "mine" ? "" : "hidden"}>
-          <button type="button" class="hw-lib-draft-btn${state.mineScope === "draft" ? " is-current" : ""}" id="hw-mine-drafts" aria-pressed="${state.mineScope === "draft" ? "true" : "false"}">下書き <em>${mineDraftCount()}</em></button>
+          <button type="button" class="hw-lib-draft-btn${state.mineScope === "draft" ? " is-current" : ""}" id="hw-mine-drafts" aria-pressed="${state.mineScope === "draft" ? "true" : "false"}"><span class="hw-lib-draft-ico" aria-hidden="true">${ICONS.draft}</span>下書き <em>${mineDraftCount()}</em></button>
         </div>
         <div class="hw-sent-toolbar" id="hw-sent-toolbar" ${state.tab === "sent" ? "" : "hidden"}>
           <label class="hw-lib-filter">
@@ -527,15 +529,20 @@ export async function mountHomeworkHub(root, options) {
           <p class="hw-sent-hint">先生が作った宿題・送信先クラス・進捗分析をまとめて確認できます。</p>
         </div>
         <div class="hw-select-toolbar" id="hw-select-toolbar" hidden>
-          <label class="hw-select-all">
-            <input type="checkbox" id="hw-select-all" aria-label="表示中の宿題をすべて選択">
-            <span>すべて選択</span>
-          </label>
-          <span class="hw-select-count" id="hw-select-count">未選択</span>
-          <button type="button" class="hw-select-delete" id="hw-select-delete" disabled>削除</button>
+          <div class="hw-select-mode" id="hw-select-mode" hidden>
+            <label class="hw-select-all">
+              <input type="checkbox" id="hw-select-all" aria-label="表示中の宿題をすべて選択">
+              <span>すべて選択</span>
+            </label>
+            <span class="hw-select-count" id="hw-select-count">未選択</span>
+          </div>
+          <div class="hw-select-actions">
+            <button type="button" class="hw-select-toggle" id="hw-select-toggle" aria-pressed="false">選択</button>
+            <button type="button" class="hw-select-delete" id="hw-select-delete" disabled>削除</button>
+          </div>
         </div>
         <div id="hw-lib-banner" class="hw-lib-banner" hidden></div>
-        <div id="hw-lib-grid" class="hw-lib-grid${state.tab === "sent" || state.tab === "teachers" ? " is-sent" : ""}" aria-live="polite"></div>
+        <div id="hw-lib-grid" class="hw-lib-grid${state.tab === "sent" ? " is-sent" : ""}" aria-live="polite"></div>
         <p id="hw-lib-status" class="hw-lib-status" hidden></p>
         <div id="hw-lib-preview" class="hw-lib-preview" hidden></div>
       </div>`;
@@ -592,23 +599,24 @@ export async function mountHomeworkHub(root, options) {
       </div>`;
   }
 
-  function bindLanding() {
-    hub.querySelector('[data-hub-go="library"]').onclick = () => {
-      state.view = "library";
-      paint();
-    };
-    hub.querySelector('[data-hub-go="report"]').onclick = () => {
-      options.openReport?.();
-    };
+  function bindSectionTabs() {
+    hub.querySelectorAll("[data-section]").forEach((btn) => {
+      btn.onclick = () => {
+        const section = btn.getAttribute("data-section");
+        if (section === "report") {
+          options.openReport?.();
+          return;
+        }
+        if (section === "homework" && state.view !== "library") {
+          state.view = "library";
+          paint();
+        }
+      };
+    });
   }
 
   function bindLibrary() {
-    hub.querySelectorAll('[data-lib="landing"]').forEach((btn) => {
-      btn.onclick = () => {
-        state.view = "landing";
-        paint();
-      };
-    });
+    bindSectionTabs();
     hub.querySelector('[data-lib="create"]').onclick = () => openCreate();
     hub.querySelector("#hw-clear-class")?.addEventListener("click", () => {
       setHomeworkClass("");
@@ -617,6 +625,7 @@ export async function mountHomeworkHub(root, options) {
     hub.querySelectorAll("[data-tab]").forEach((btn) => {
       btn.onclick = async () => {
         state.tab = btn.dataset.tab || "all";
+        state.selecting = false;
         state.selectedIds.clear();
         updateTabs();
         syncSentToolbar();
@@ -627,10 +636,17 @@ export async function mountHomeworkHub(root, options) {
     });
     hub.querySelector("#hw-mine-drafts")?.addEventListener("click", () => {
       state.mineScope = state.mineScope === "draft" ? "published" : "draft";
+      state.selecting = false;
       state.selectedIds.clear();
       paintLibraryGrid();
     });
+    hub.querySelector("#hw-select-toggle")?.addEventListener("click", () => {
+      state.selecting = !state.selecting;
+      if (!state.selecting) state.selectedIds.clear();
+      paintLibraryGrid();
+    });
     hub.querySelector("#hw-select-all")?.addEventListener("change", () => {
+      if (!state.selecting) return;
       const items = currentDeletableItems();
       const input = hub.querySelector("#hw-select-all");
       if (input?.checked) items.forEach((item) => state.selectedIds.add(item.id));
@@ -686,24 +702,91 @@ export async function mountHomeworkHub(root, options) {
       paintLibraryGrid();
       search.focus();
     };
+    bindLibraryFilters();
+  }
+
+  function filterActiveCount() {
+    return [
+      state.level !== "all",
+      state.type !== "all",
+      state.sort !== "recent",
+    ].filter(Boolean).length;
+  }
+
+  function syncFilterButton(open = null) {
+    const btn = hub.querySelector("#hw-lib-filter-btn");
+    const panel = hub.querySelector("#hw-lib-filter-panel");
+    const badge = hub.querySelector("#hw-lib-filter-badge");
+    if (!btn || !panel) return;
+    const isOpen = open == null ? !panel.hidden : open;
+    panel.hidden = !isOpen;
+    btn.classList.toggle("is-open", isOpen);
+    btn.setAttribute("aria-expanded", isOpen ? "true" : "false");
+    const count = filterActiveCount();
+    btn.classList.toggle("is-active", count > 0);
+    if (badge) {
+      badge.hidden = count === 0;
+      badge.textContent = String(count);
+    }
+  }
+
+  function bindLibraryFilters() {
     const level = hub.querySelector("#hw-lib-level");
     const type = hub.querySelector("#hw-lib-type");
     const sort = hub.querySelector("#hw-lib-sort");
+    const btn = hub.querySelector("#hw-lib-filter-btn");
+    const panel = hub.querySelector("#hw-lib-filter-panel");
+    const reset = hub.querySelector("#hw-lib-filter-reset");
+    if (!level || !type || !sort || !btn || !panel) return;
     level.value = state.level;
     type.value = state.type;
     sort.value = state.sort;
-    level.onchange = () => { state.level = level.value; paintLibraryGrid(); };
-    type.onchange = () => { state.type = type.value; paintLibraryGrid(); };
-    sort.onchange = () => { state.sort = sort.value; paintLibraryGrid(); };
+    const onChange = () => {
+      state.level = level.value;
+      state.type = type.value;
+      state.sort = sort.value;
+      syncFilterButton(true);
+      paintLibraryGrid();
+    };
+    level.onchange = onChange;
+    type.onchange = onChange;
+    sort.onchange = onChange;
+    btn.onclick = (event) => {
+      event.stopPropagation();
+      syncFilterButton(panel.hidden);
+    };
+    reset?.addEventListener("click", () => {
+      state.level = "all";
+      state.type = "all";
+      state.sort = "recent";
+      level.value = "all";
+      type.value = "all";
+      sort.value = "recent";
+      syncFilterButton(true);
+      paintLibraryGrid();
+    });
+    panel.addEventListener("click", (event) => event.stopPropagation());
+    root._hwLibFilterCleanup?.();
+    const onDocPointer = (event) => {
+      if (panel.hidden) return;
+      if (panel.contains(event.target) || btn.contains(event.target)) return;
+      syncFilterButton(false);
+    };
+    const onDocKey = (event) => {
+      if (event.key === "Escape" && !panel.hidden) syncFilterButton(false);
+    };
+    document.addEventListener("pointerdown", onDocPointer);
+    document.addEventListener("keydown", onDocKey);
+    root._hwLibFilterCleanup = () => {
+      document.removeEventListener("pointerdown", onDocPointer);
+      document.removeEventListener("keydown", onDocKey);
+    };
+    syncFilterButton(false);
   }
 
   function updateTabs() {
-    const counts = tabCounts();
     hub.querySelectorAll(".hw-lib-tab").forEach((tab) => {
-      const id = tab.dataset.tab;
-      tab.classList.toggle("is-current", id === state.tab);
-      const em = tab.querySelector("em");
-      if (em && counts[id] != null) em.textContent = String(counts[id]);
+      tab.classList.toggle("is-current", tab.dataset.tab === state.tab);
     });
     syncMineToolbar();
   }
@@ -795,7 +878,7 @@ export async function mountHomeworkHub(root, options) {
     const grid = hub.querySelector("#hw-lib-grid");
     if (toolbar) toolbar.hidden = state.tab !== "sent";
     if (teacherToolbar) teacherToolbar.hidden = state.tab !== "teachers";
-    if (grid) grid.classList.toggle("is-sent", state.tab === "sent" || state.tab === "teachers");
+    if (grid) grid.classList.toggle("is-sent", state.tab === "sent");
     const select = hub.querySelector("#hw-sent-class");
     if (select) {
       const current = state.sentClassFilter;
@@ -892,7 +975,7 @@ export async function mountHomeworkHub(root, options) {
       if (state.tab === "mine" && (item.official || item.teacherId !== options.uid)) return false;
       if (state.tab === "mine" && state.mineScope === "draft" && item.published === true) return false;
       if (state.tab === "mine" && state.mineScope !== "draft" && item.published !== true) return false;
-      if (state.tab === "all" && !item.official && item.teacherId !== options.uid && !item.published) return false;
+      if (state.tab === "all" && !item.official && item.published !== true) return false;
       if (state.level !== "all" && item.level !== state.level) return false;
       if (state.type !== "all" && !(item.types || []).includes(state.type)) return false;
       if (!q) return true;
@@ -1032,7 +1115,7 @@ export async function mountHomeworkHub(root, options) {
   function sentCardHtml(item) {
     const classes = (item.classNames || []).join("・") || "クラス未設定";
     const sentOn = formatSentDate(item.createdAt || item.updatedAt);
-    const picked = state.selectedIds.has(item.id);
+    const picked = state.selecting && state.selectedIds.has(item.id);
     return `
       <article class="hw-sent-card${picked ? " is-selected" : ""}" data-sent-open="${escapeHtml(item.id)}" role="button" tabindex="0" aria-label="${escapeHtml(item.title)}の進捗を見る">
         ${selectBox(item)}
@@ -1055,39 +1138,61 @@ export async function mountHomeworkHub(root, options) {
   }
 
   function teacherCardHtml(item) {
+    const theme = themeFor(item);
+    const art = THEME_ART[theme] || THEME_ART.default;
     const assigned = item.status === "assigned";
     const classes = (item.classNames || []).join("・") || (assigned ? "クラス未設定" : "未配信");
-    const when = formatSentDate(item.updatedAt || item.createdAt);
-    const statusLabelText = assigned ? "送信済み" : "作成のみ";
+    const typeCount = (item.types || []).length;
     const avg = assigned && item.avgPercent != null ? `${item.avgPercent}%` : "—";
-    const openAttr = assigned ? ` data-sent-open="${escapeHtml(item.id)}"` : "";
-    const picked = state.selectedIds.has(item.id);
+    const picked = state.selecting && state.selectedIds.has(item.id);
+    const statusBadge = assigned
+      ? `<span class="hw-lib-badge is-shared">送信済み</span>`
+      : `<span class="hw-lib-badge is-private">作成のみ</span>`;
+    const levelBadge = `<span class="hw-lib-badge is-level-${escapeHtml(item.level || "beginner")}">${escapeHtml(LEVEL_LABEL[item.level] || item.level || "Beginner")}</span>`;
+    const privacy = `<span class="hw-lib-badge ${item.published ? "is-shared" : "is-private"}">${item.published ? "公開中" : "非公開"}</span>`;
+    const desc = item.description
+      || (assigned
+        ? `${item.teacherName || "先生"} · ${classes}`
+        : `${item.teacherName || "先生"} · 未配信`);
+    const moreMenu = `
+              <div class="hw-lib-more">
+                <button type="button" class="hw-lib-more-btn" data-more aria-label="その他の操作">⋯</button>
+                <div class="hw-lib-menu" hidden>
+                  <button type="button" class="is-danger" data-teacher-del="${escapeHtml(item.id)}">削除</button>
+                </div>
+              </div>`;
+    const actions = assigned
+      ? `<button type="button" class="hw-lib-use" data-sent-open="${escapeHtml(item.id)}">進捗・分析を見る →</button>
+            <div class="hw-lib-card-secondary">${moreMenu}</div>`
+      : `<button type="button" class="hw-lib-use is-muted" disabled title="まだ送信されていません">未送信</button>
+            <div class="hw-lib-card-secondary">${moreMenu}</div>`;
+    const openAttr = assigned
+      ? ` data-sent-open="${escapeHtml(item.id)}" role="button" tabindex="0" aria-label="${escapeHtml(item.title)}の進捗を見る"`
+      : "";
     return `
-      <article class="hw-sent-card hw-teacher-card${picked ? " is-selected" : ""}"${openAttr}${assigned ? ` role="button" tabindex="0" aria-label="${escapeHtml(item.title)}の進捗を見る"` : ""}>
+      <article class="hw-lib-card hw-teacher-lib-card theme-${theme}${picked ? " is-selected" : ""}"${openAttr}>
         ${selectBox(item)}
-        <div class="hw-sent-card-top">
-          <span class="hw-lib-badge is-level-${escapeHtml(item.level || "beginner")}">${escapeHtml(LEVEL_LABEL[item.level] || item.level || "Beginner")}</span>
-          <span class="hw-teacher-status${assigned ? " is-sent" : ""}">${escapeHtml(statusLabelText)}</span>
-          <small>${escapeHtml(when || "")}</small>
+        <div class="hw-lib-card-art" aria-hidden="true">
+          <span class="hw-lib-card-art-label">${escapeHtml(art.label)}</span>
+          ${art.svg}
         </div>
-        <h3>${escapeHtml(item.title)}</h3>
-        <p class="hw-sent-card-classes">${ICONS.person}<span>${escapeHtml(item.teacherName || "先生")}</span> · ${escapeHtml(classes)}</p>
-        <div class="hw-sent-card-stats">
-          <span>${ICONS.book}<em>${item.questionCount || 0}問</em></span>
-          ${assigned ? `
-            <span>${ICONS.person}<em>${item.assigneeCount || 0}人</em></span>
-            <span><em>完了 ${item.completedCount || 0}</em></span>
-            <span><em>平均 ${escapeHtml(avg)}</em></span>
-          ` : `
-            <span><em>${item.published ? "公開中" : "非公開"}</em></span>
-            <span><em>${escapeHtml((item.types || []).slice(0, 2).join("・") || "—")}</em></span>
-          `}
-        </div>
-        <div class="hw-sent-card-actions">
-          ${assigned
-            ? `<button type="button" class="hw-lib-use" data-sent-open="${escapeHtml(item.id)}">進捗・分析を見る →</button>`
-            : `<button type="button" class="hw-quiet" disabled title="まだ送信されていません">未送信</button>`}
-          <button type="button" class="hw-sent-delete" data-teacher-del="${escapeHtml(item.id)}" aria-label="${escapeHtml(item.title)}を削除">削除</button>
+        <div class="hw-lib-card-body">
+          <div class="hw-lib-card-badges">${statusBadge}${levelBadge}${privacy}</div>
+          <h3>${escapeHtml(item.title)}</h3>
+          <p class="hw-lib-card-desc">${escapeHtml(desc)}</p>
+          <div class="hw-lib-card-stats">
+            <span title="問題数">${ICONS.book}<em>${item.questionCount || 0}問</em></span>
+            ${assigned ? `
+              <span title="配信人数">${ICONS.person}<em>${item.assigneeCount || 0}人</em></span>
+              <span title="平均正答率"><em>平均 ${escapeHtml(avg)}</em></span>
+            ` : `
+              <span title="問題の種類">${ICONS.layers}<em>${typeCount ? `${typeCount}種類` : "問題パック"}</em></span>
+              <span title="作成者">${ICONS.person}<em>${escapeHtml(item.teacherName || "先生")}</em></span>
+            `}
+          </div>
+          <div class="hw-lib-card-actions">
+            ${actions}
+          </div>
         </div>
       </article>`;
   }
@@ -1129,13 +1234,7 @@ export async function mountHomeworkHub(root, options) {
       grid.innerHTML = items.map((item) => teacherCardHtml(item)).join("");
       bindSentOpenNodes(grid, "teachers");
       bindSelection(grid);
-      grid.querySelectorAll("[data-teacher-del]").forEach((btn) => {
-        btn.onclick = (event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          deleteTeacherItem(btn.dataset.teacherDel);
-        };
-      });
+      bindTeacherCardActions(grid);
       return;
     }
     if (state.tab === "sent") {
@@ -1163,14 +1262,18 @@ export async function mountHomeworkHub(root, options) {
         state.query = "";
         state.level = "all";
         state.type = "all";
+        state.sort = "recent";
         const search = hub.querySelector("#hw-lib-q");
         const clear = hub.querySelector("#hw-lib-clear");
         if (search) search.value = "";
         if (clear) clear.hidden = true;
         const level = hub.querySelector("#hw-lib-level");
         const type = hub.querySelector("#hw-lib-type");
+        const sort = hub.querySelector("#hw-lib-sort");
         if (level) level.value = "all";
         if (type) type.value = "all";
+        if (sort) sort.value = "recent";
+        syncFilterButton(false);
         paintLibraryGrid();
       });
       grid.querySelector('[data-lib="create-empty"]')?.addEventListener("click", () => openCreate());
@@ -1192,6 +1295,7 @@ export async function mountHomeworkHub(root, options) {
   }
 
   function selectBox(item) {
+    if (!state.selecting) return "";
     const picked = state.selectedIds.has(item.id);
     return `<label class="hw-card-check"><input type="checkbox" data-select="${escapeHtml(item.id)}"${picked ? " checked" : ""} aria-label="${escapeHtml(item.title || "宿題")}を選択"></label>`;
   }
@@ -1206,15 +1310,23 @@ export async function mountHomeworkHub(root, options) {
     }
     const count = items.filter((item) => state.selectedIds.has(item.id)).length;
     bar.hidden = items.length === 0;
+    const mode = hub.querySelector("#hw-select-mode");
+    const toggle = hub.querySelector("#hw-select-toggle");
     const all = hub.querySelector("#hw-select-all");
     const countEl = hub.querySelector("#hw-select-count");
     const del = hub.querySelector("#hw-select-delete");
+    if (mode) mode.hidden = !state.selecting;
+    if (toggle) {
+      toggle.textContent = state.selecting ? "やめる" : "選択";
+      toggle.setAttribute("aria-pressed", state.selecting ? "true" : "false");
+      toggle.classList.toggle("is-on", state.selecting);
+    }
     if (all) {
-      all.checked = items.length > 0 && count === items.length;
-      all.indeterminate = count > 0 && count < items.length;
+      all.checked = state.selecting && items.length > 0 && count === items.length;
+      all.indeterminate = state.selecting && count > 0 && count < items.length;
     }
     if (countEl) countEl.textContent = count ? `${count}件選択` : "未選択";
-    if (del) del.disabled = count === 0;
+    if (del) del.disabled = !state.selecting || count === 0;
   }
 
   function bindSelection(grid) {
@@ -1357,13 +1469,13 @@ export async function mountHomeworkHub(root, options) {
         <section class="hw-sent-summary" aria-label="まとめ">
           <article><strong>${summary.assigneeCount || 0}</strong><span>配信人数</span></article>
           <article><strong>${summary.completedCount || 0}</strong><span>完了</span></article>
-          <article><strong>${summary.startedCount || 0}</strong><span>着手</span></article>
           <article><strong>${summary.avgPercent || 0}%</strong><span>平均正答率</span></article>
+          <article><strong>${summary.avgStars || 0}</strong><span>平均スター</span></article>
         </section>
         <section class="hw-sent-panel">
           <div class="hw-sent-panel-head">
             <h3>生徒の進捗</h3>
-            <p>名前を開くと、問題ごとの正誤が確認できます。</p>
+            <p>名前を開くと、正答・スター・問題ごとの結果が確認できます。</p>
           </div>
           <div class="hw-sent-students">
             ${students.length ? students.map((student) => `
@@ -1372,11 +1484,20 @@ export async function mountHomeworkHub(root, options) {
                   <span class="hw-sent-student-name">${escapeHtml(student.name)}</span>
                   <span class="hw-sent-student-status">${escapeHtml(statusLabel(student.status))}</span>
                   <span class="hw-sent-student-score">${student.correctCount || 0}/${student.total || 0}</span>
+                  <span class="hw-sent-student-stars" title="あつめたスター">${student.stars ? `★ ${student.stars}` : "★ –"}</span>
                   <span class="hw-sent-student-bar" aria-hidden="true"><i style="width:${Math.max(0, Math.min(100, student.percent || 0))}%"></i></span>
                   <span class="hw-sent-student-pct">${student.percent || 0}%</span>
                 </summary>
                 <div class="hw-sent-student-body">
-                  <p class="hw-sent-student-meta">学習時間 ${escapeHtml(formatDuration(student.timeSpentMs))}${student.struggleVocab?.length ? ` · 苦戦単語: ${escapeHtml(student.struggleVocab.join(", "))}` : ""}</p>
+                  <p class="hw-sent-student-meta">
+                    学習時間 ${escapeHtml(formatDuration(student.timeSpentMs))}
+                    ${student.stars ? ` · スター ${student.stars}` : ""}
+                    ${student.reviewCompleted ? " · ふくしゅう完了" : ""}
+                    ${student.firstAttempted
+                      ? ` · 初回正解 ${student.firstCorrectCount || 0}/${student.firstAttempted}`
+                      : ""}
+                    ${student.struggleVocab?.length ? ` · 苦戦単語: ${escapeHtml(student.struggleVocab.join(", "))}` : ""}
+                  </p>
                   <ul class="hw-sent-attempt-list">
                     ${(student.attempts || []).map((attempt) => `
                       <li class="${attempt.tried ? (attempt.correct ? "is-ok" : "is-ng") : "is-pending"}">
@@ -1387,7 +1508,7 @@ export async function mountHomeworkHub(root, options) {
                         </span>
                         <span class="hw-sent-attempt-side">
                           ${attempt.tried
-                            ? `${attempt.firstCorrect === false ? "初回ミス · " : ""}${attempt.tries || 0}回`
+                            ? `${attempt.firstCorrect === false ? "初回ミス · " : (attempt.firstCorrect === true ? "初回正解 · " : "")}${attempt.tries || 0}回`
                             : "未回答"}
                         </span>
                       </li>
@@ -1517,6 +1638,25 @@ export async function mountHomeworkHub(root, options) {
     }
   }
 
+  function bindTeacherCardActions(grid) {
+    const stopAnd = (handler) => (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      handler(event);
+    };
+    grid.querySelectorAll("[data-teacher-del]").forEach((btn) => {
+      btn.onclick = stopAnd(() => deleteTeacherItem(btn.dataset.teacherDel));
+    });
+    grid.querySelectorAll("[data-more]").forEach((btn) => {
+      btn.onclick = stopAnd(() => {
+        const menu = btn.parentElement?.querySelector(".hw-lib-menu");
+        const open = menu && !menu.hidden;
+        closeMenus();
+        if (menu && !open) menu.hidden = false;
+      });
+    });
+  }
+
   function bindCardActions(grid) {
     const stopAnd = (handler) => (event) => {
       event.preventDefault();
@@ -1613,7 +1753,7 @@ export async function mountHomeworkHub(root, options) {
     const typeCount = (item.types || []).length;
     const draft = mine && item.published !== true;
     const selectable = canDeleteLibraryItem(item);
-    const picked = selectable && state.selectedIds.has(item.id);
+    const picked = state.selecting && selectable && state.selectedIds.has(item.id);
     const menuItems = mine ? `
       <button type="button" data-edit="${escapeHtml(item.id)}">編集</button>
       <button type="button" data-dup="${escapeHtml(item.id)}">複製</button>
@@ -1711,6 +1851,7 @@ export async function mountHomeworkHub(root, options) {
       summary.hidden = true;
       summary.innerHTML = "";
     }
+    return withHubLoading(async () => {
     setLibStatus("生徒画面を開いています…", "");
     let questions = [];
     try {
@@ -1759,6 +1900,7 @@ export async function mountHomeworkHub(root, options) {
         hub.hidden = false;
       },
     });
+    }, "生徒画面をよみこみ中…");
   }
 
   async function openPreview(id) {
@@ -1982,33 +2124,45 @@ export async function mountHomeworkHub(root, options) {
   }
 
   async function openStudio(pack, { historyMode = "push" } = {}) {
-    let mountTeacherHomework;
-    try {
-      ({ mountTeacherHomework } = await import(`./homework-studio.js?v=${CACHE}`));
-    } catch (error) {
-      console.error("[homework-library] studio import failed", error);
-      throw new Error("編集画面を開けませんでした。ページを再読み込みしてからもう一度お試しください。");
-    }
-    rememberView("studio", { pack: pack || null });
-    syncHubHistory("studio", { mode: historyMode });
-    await mountTeacherHomework(root, {
-      ...options,
-      ...(pack ? { initialPack: pack } : {}),
-      onStudioSnapshot: (snapshot) => rememberView("studio", { pack: snapshot }),
-      openLibrary: (opts = {}) => {
-        rememberView("library");
-        // Replace the studio history entry so Back from library returns to the prior hub screen.
-        syncHubHistory("library", { mode: "replace", tab: opts.tab || "all" });
-        return mountHomeworkHub(root, {
+    return withHubLoading(async () => {
+      let mountTeacherHomework;
+      try {
+        ({ mountTeacherHomework } = await import(`./homework-studio.js?v=${CACHE}`));
+      } catch (error) {
+        console.error("[homework-library] studio import failed", error);
+        throw new Error("編集画面を開けませんでした。ページを再読み込みしてからもう一度お試しください。");
+      }
+      rememberView("studio", { pack: pack || null });
+      syncHubHistory("studio", { mode: historyMode });
+      setHomeworkStudioFocus(true);
+      try {
+        await mountTeacherHomework(root, {
           ...options,
-          initialView: "library",
-          initialTab: opts.tab || "all",
-          libNotice: opts.notice || "",
-          skipResume: true,
+          ...(pack ? { initialPack: pack } : {}),
+          onStudioSnapshot: (snapshot) => rememberView("studio", { pack: snapshot }),
+          openLibrary: (opts = {}) => {
+            setHomeworkStudioFocus(false);
+            rememberView("library");
+            // Replace the studio history entry so Back from library returns to the prior hub screen.
+            syncHubHistory("library", { mode: "replace", tab: opts.tab || "all" });
+            return withHubLoading(
+              () => mountHomeworkHub(root, {
+                ...options,
+                initialView: "library",
+                initialTab: opts.tab || "all",
+                libNotice: opts.notice || "",
+                skipResume: true,
+              }),
+              "ライブラリをよみこみ中…",
+            );
+          },
+          openReport: options.openReport,
         });
-      },
-      openReport: options.openReport,
-    });
+      } catch (error) {
+        setHomeworkStudioFocus(false);
+        throw error;
+      }
+    }, "編集画面をよみこみ中…");
   }
 
   async function openEdit(id) {
@@ -2404,7 +2558,7 @@ export async function mountHomeworkHub(root, options) {
         : await ensureAssignQuestions(item);
       if (options.db && questions?.length) {
         const sync = await syncHomeworkVoiceRemote(
-          [...linesForQuestions(questions), ...RETRY_LINES],
+          linesForQuestions(questions),
           options.db,
           { force: true },
         );
@@ -2464,6 +2618,7 @@ export async function mountHomeworkHub(root, options) {
         await openStudio(pack, { historyMode: "none" });
         return true;
       }
+      setHomeworkStudioFocus(false);
       if (!hub.isConnected) {
         await mountHomeworkHub(root, {
           ...options,
@@ -2476,7 +2631,7 @@ export async function mountHomeworkHub(root, options) {
       }
       if (snap.tab) state.tab = snap.tab;
       if (snap.view === "landing") {
-        state.view = "landing";
+        state.view = "library";
         state.selected = null;
         await paint({ historyMode: "none" });
         return true;
@@ -2519,6 +2674,8 @@ export async function mountHomeworkHub(root, options) {
   root._stopHomeworkStudio = () => {
     window.removeEventListener("popstate", root._hwHubPopstate);
     root._hwHubPopstate = null;
+    try { root._hwLibFilterCleanup?.(); } catch { /* ignore */ }
+    root._hwLibFilterCleanup = null;
     try { prevStop?.(); } catch { /* ignore */ }
   };
 

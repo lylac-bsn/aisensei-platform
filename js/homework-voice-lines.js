@@ -1,13 +1,3 @@
-/** Spoken when an answer is wrong. The student retries; the answer is not read. */
-export const RETRY_LINES = Object.freeze([
-  "Nice try！もう一度！",
-  "Not that one...",
-  "Almost! もう一度！",
-  "One more try!",
-  "Not yet. もういちど！",
-  "So close! Try again.",
-]);
-
 export function cacheKey(text) {
   return String(text || "")
     .normalize("NFKC")

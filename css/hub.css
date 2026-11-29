@@ -1,16 +1,43 @@
+/* Register --hub-side so collapse/expand can animate track width safely. */
+@property --hub-side {
+    syntax: "<length>";
+    inherits: true;
+    initial-value: 240px;
+}
+
 main.gc-app.platform-hub {
+    --hub-side: 240px;
+    --hub-side-collapsed: 72px;
+    box-sizing: border-box;
     position: fixed;
     inset: 0;
     z-index: 30;
     display: grid;
-    grid-template-columns: 232px minmax(0, 1fr);
-    width: auto;
-    max-width: none;
+    grid-template-columns: var(--hub-side) minmax(0, 1fr);
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    min-height: 0;
     margin: 0;
     background: #FAF7F2;
     color: #352521;
     font-family: "M PLUS Rounded 1c", sans-serif;
     overflow-x: clip;
+    overflow-y: hidden;
+    transition: --hub-side 240ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* Shell children must include padding inside their track width.
+   content-box + width:100% + horizontal padding was overflowing the viewport by ~56px. */
+main.gc-app.platform-hub > .gc-side,
+main.gc-app.platform-hub > .gc-main,
+main.gc-app.platform-hub .gc-top,
+main.gc-app.platform-hub .gc-workspace {
+    box-sizing: border-box;
+}
+
+main.gc-app.platform-hub.is-side-collapsed {
+    --hub-side: var(--hub-side-collapsed);
 }
 
 /* Full-focus homework play: hide sidebar + top header */
@@ -33,6 +60,37 @@ main.gc-app.platform-hub.is-hw-focus .gc-workspace {
     padding: 0;
 }
 
+/* Homework studio: keep the desktop grid shell; collapse to icon rail only. */
+main.gc-app.platform-hub.is-hw-studio-focus .gc-workspace {
+    box-sizing: border-box;
+    padding-top: clamp(0.45rem, 1vw, 0.75rem);
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+}
+
+main.gc-app.platform-hub.is-hw-studio-focus .gc-workspace > *,
+main.gc-app.platform-hub.is-hw-studio-focus #hub-panel,
+main.gc-app.platform-hub.is-hw-studio-focus #hub-panel-platform,
+main.gc-app.platform-hub.is-hw-studio-focus .hw-studio,
+main.gc-app.platform-hub.is-hw-studio-focus .hw-studio.hw-switch-shell {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    margin: 0;
+}
+
+.gc-nav-scrim,
+.gc-hw-chrome-scrim,
+.gc-hw-chrome-toggle {
+    display: none !important;
+}
+
+.gc-side-user-slot {
+    display: none !important;
+}
+
 main.gc-app.platform-hub[hidden],
 main.gc-app [hidden] {
     display: none !important;
@@ -49,43 +107,129 @@ body.hub-open #fixed-corner-logo {
 .gc-side {
     display: flex;
     flex-direction: column;
-    gap: 1.15rem;
-    padding: 1.35rem 0.9rem;
+    gap: 0.65rem;
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+    padding: 1rem 1rem 0.85rem;
+    overflow: hidden;
     background: #fff;
     border-right: 1px solid #E9E1D8;
+    transition: padding 240ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.gc-side-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.5rem;
+    flex: none;
+}
+
+.gc-brand-block {
+    min-width: 0;
+    max-width: 11rem;
+    margin: 0.1rem 0.15rem 0.15rem;
+    overflow: hidden;
+    opacity: 1;
+    transition: opacity 140ms ease, max-width 240ms cubic-bezier(0.4, 0, 0.2, 1), margin 240ms ease;
 }
 
 .gc-brand {
-    margin: 0.15rem 0.7rem 0.55rem;
+    margin: 0;
     font-size: 1.15rem;
     font-weight: 800;
     color: #E64618;
     letter-spacing: -0.02em;
+    line-height: 1.2;
+}
+
+.gc-brand-sub {
+    display: none;
+    margin: 0.2rem 0 0;
+}
+
+.gc-side-toggle {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 2.25rem;
+    height: 2.25rem;
+    margin-top: 0.05rem;
+    padding: 0;
+    border: 1px solid #E9E1D8;
+    border-radius: 10px;
+    background: #fff;
+    color: #5C4B45;
+    cursor: pointer;
+    transition: background 160ms ease, color 160ms ease, border-color 160ms ease, transform 180ms ease;
+}
+
+.gc-side-toggle:active {
+    transform: scale(0.94);
+}
+
+.gc-side-toggle svg {
+    width: 1.1rem;
+    height: 1.1rem;
+}
+
+.gc-side-label {
+    display: none;
+    margin: 0.35rem 0.35rem 0.1rem;
+    color: #9A7B68;
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+}
+
+.gc-nav-list {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    padding-right: 0.1rem;
 }
 
 .gc-nav-list,
 .gc-nav-list div {
     display: flex;
     flex-direction: column;
-    gap: 0.28rem;
+    gap: 0.3rem;
 }
 
 .gc-nav {
     display: flex;
     align-items: center;
     gap: 0.7rem;
-    min-height: 46px;
-    padding: 0.55rem 0.8rem;
+    min-height: 44px;
+    padding: 0.5rem 0.75rem;
     border: none;
-    border-radius: 12px;
+    border-radius: 10px;
     background: transparent;
     color: #5C4B45;
     font: inherit;
-    font-weight: 700;
+    font-size: 0.92rem;
+    font-weight: 600;
     text-align: left;
     text-decoration: none;
     cursor: pointer;
-    transition: background 160ms ease, color 160ms ease, box-shadow 160ms ease;
+    transition: background 160ms ease, color 160ms ease;
+}
+
+.gc-nav svg {
+    width: 1.2rem;
+    height: 1.2rem;
+    flex: none;
+}
+
+.gc-nav > span {
+    min-width: 0;
+    max-width: 10rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    opacity: 1;
+    transition: opacity 140ms ease, max-width 240ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .gc-nav:hover {
@@ -96,7 +240,65 @@ body.hub-open #fixed-corner-logo {
 .gc-nav.is-current {
     background: #FFF5EA;
     color: #E64618;
-    box-shadow: inset 3px 0 0 #E64618;
+    font-weight: 700;
+}
+
+.gc-side-bottom {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+    flex: none;
+    margin-top: auto;
+    padding-top: 0.55rem;
+}
+
+.gc-side-foot {
+    display: none;
+}
+
+.gc-side-account {
+    display: grid;
+    gap: 0.45rem;
+}
+
+.gc-side-account .gc-user {
+    margin-left: 0;
+    gap: 0.55rem;
+}
+
+.gc-side-logout {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    width: fit-content;
+    min-height: 2rem;
+    padding: 0.2rem 0.35rem;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: #786962;
+    font: inherit;
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.gc-side-logout svg {
+    width: 1rem;
+    height: 1rem;
+}
+
+.gc-side-logout:hover {
+    color: #E64618;
+    background: #FFF5EA;
+}
+
+.gc-top-utils {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    margin-left: auto;
+    flex: none;
 }
 
 main.gc-app.platform-hub :focus-visible {
@@ -105,15 +307,21 @@ main.gc-app.platform-hub :focus-visible {
 }
 
 .gc-main {
+    box-sizing: border-box;
     display: flex;
     flex-direction: column;
+    width: auto;
     min-width: 0;
     min-height: 0;
+    height: 100%;
     max-width: 100%;
     overflow-x: clip;
+    container-type: inline-size;
+    container-name: hub-main;
 }
 
 header.gc-top {
+    box-sizing: border-box;
     position: relative;
     z-index: 200;
     display: flex;
@@ -122,6 +330,9 @@ header.gc-top {
     align-items: center;
     justify-content: flex-start;
     gap: 0.75rem;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
     min-height: 64px;
     padding: 0.75rem 1.25rem;
     background: rgba(255, 255, 255, 0.92) !important;
@@ -161,7 +372,7 @@ header.gc-top h1 {
     flex: 0 0 auto;
     align-items: center;
     gap: 0.65rem;
-    margin-left: auto;
+    min-width: 0;
 }
 
 .gc-user-avatar {
@@ -2705,7 +2916,11 @@ button.gc-learn-hw-card:focus-visible {
 
 .gc-learn-play:has(.hw-play),
 .gc-learn-play:has(.hw-done) {
-    min-height: min(100%, 100dvh);
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 100%;
+    height: 100%;
     margin: 0;
 }
 
@@ -3203,17 +3418,87 @@ button.gc-learn-hw-card:focus-visible {
 }
 
 .gc-workspace {
+    box-sizing: border-box;
+    position: relative;
     flex: 1;
+    width: 100%;
+    min-width: 0;
     min-height: 0;
+    max-width: 100%;
     overflow: auto;
-    padding: clamp(0.75rem, 2vw, 1.5rem);
+    overflow-x: clip;
+    padding: clamp(0.85rem, 1.6vw, 1.35rem) clamp(1rem, 2.4vw, 1.75rem) clamp(1rem, 2vw, 1.5rem);
 }
 
 .gc-workspace > * {
     box-sizing: border-box;
-    width: min(100%, 76rem);
+    width: 100%;
+    max-width: 100%;
     min-width: 0;
-    margin: 0 auto;
+    margin: 0;
+}
+
+.gc-workspace > .gc-loading {
+    width: auto;
+    max-width: none;
+    margin: 0;
+}
+
+.gc-loading {
+    position: absolute;
+    inset: 0;
+    z-index: 80;
+    display: grid;
+    place-items: center;
+    padding: 1.25rem;
+    background: rgba(246, 241, 230, 0.92);
+    backdrop-filter: blur(2px);
+}
+
+.gc-loading[hidden] {
+    display: none !important;
+}
+
+.gc-loading-card {
+    display: grid;
+    justify-items: center;
+    gap: 0.85rem;
+    min-width: min(16rem, 100%);
+    padding: 1.35rem 1.5rem;
+    border: 1px solid #E8DFCF;
+    border-radius: 18px;
+    background: #FFFCF6;
+    box-shadow: 0 12px 32px rgba(48, 41, 36, 0.08);
+}
+
+.gc-loading-spin {
+    box-sizing: border-box;
+    width: 2.35rem;
+    height: 2.35rem;
+    border: 3px solid #F4DDD7;
+    border-top-color: #C93632;
+    border-radius: 999px;
+    animation: gc-loading-spin 0.75s linear infinite;
+}
+
+.gc-loading-text {
+    margin: 0;
+    color: #302924;
+    font-size: 0.95rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+}
+
+@keyframes gc-loading-spin {
+    to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .gc-loading-spin {
+        animation: none;
+        border-top-color: #F4DDD7;
+        border-right-color: #C93632;
+    }
 }
 
 .gc-workspace:has(.gc-home) {
@@ -3221,7 +3506,7 @@ button.gc-learn-hw-card:focus-visible {
 }
 
 .gc-workspace:has(.gc-home) > * {
-    width: min(1200px, 100%);
+    width: 100%;
 }
 
 .gc-welcome h2 {
@@ -4719,10 +5004,15 @@ header.gc-day-head h2 {
 }
 
 #hub-panel:has(.hw-switch-shell),
-#hub-panel-platform:has(.hw-switch-shell) {
+#hub-panel-platform:has(.hw-switch-shell),
+#hub-panel:has(.hw-studio),
+#hub-panel-platform:has(.hw-studio) {
+    box-sizing: border-box;
     width: 100%;
-    max-width: none;
+    max-width: 100%;
+    min-width: 0;
     margin: 0;
+    overflow-x: clip;
 }
 
 .gc-report-layout {
@@ -4730,8 +5020,8 @@ header.gc-day-head h2 {
     grid-template-columns: minmax(0, 1fr);
     gap: 1.15rem;
     align-items: start;
-    width: min(100%, 64rem);
-    margin: 0 auto;
+    width: 100%;
+    margin: 0;
 }
 
 .gc-report-preview {
@@ -5494,7 +5784,29 @@ dialog.gc-confirm::backdrop {
 }
 
 .gc-choice input[type="radio"],
-.gc-choice input[type="checkbox"] { width: 1.1rem; height: 1.1rem; }
+.gc-choice input[type="checkbox"] {
+    appearance: none;
+    -webkit-appearance: none;
+    box-sizing: border-box;
+    width: 1.15rem;
+    height: 1.15rem;
+    min-width: 1.15rem;
+    min-height: 1.15rem;
+    margin: 0;
+    padding: 0;
+    border: 2px solid #C4B8AE;
+    border-radius: 50%;
+    background: #fff;
+    cursor: pointer;
+}
+
+.gc-choice input[type="radio"]:checked,
+.gc-choice input[type="checkbox"]:checked {
+    border-color: #E64618;
+    background: #E64618
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5 9.5 17 19 7.5'/%3E%3C/svg%3E")
+        center / 0.75rem 0.75rem no-repeat;
+}
 
 .gc-code {
     display: flex;
@@ -6118,17 +6430,38 @@ button.qo-answer:disabled { cursor: default; }
 
 .qo-podium li.is-me { background: #FFF5EA; }
 
-@media (max-width: 860px) {
-    main.gc-app.platform-hub { grid-template-columns: 1fr; }
+@media (max-width: 900px) {
+    main.gc-app.platform-hub,
+    main.gc-app.platform-hub.is-side-collapsed {
+        --hub-side: 0px;
+        grid-template-columns: minmax(0, 1fr);
+    }
     .gc-icon-btn { display: grid; place-items: center; }
+    .gc-side-toggle { display: none; }
+    .gc-nav-scrim {
+        display: none !important;
+        position: fixed;
+        inset: 0;
+        z-index: 45;
+        margin: 0;
+        padding: 0;
+        border: 0;
+        background: rgba(48, 41, 36, 0.28);
+        cursor: pointer;
+        appearance: none;
+    }
+    main.gc-app.is-nav-open .gc-nav-scrim {
+        display: block !important;
+    }
     .gc-side {
         position: fixed;
-        z-index: 40;
+        z-index: 50;
         inset: 0 auto 0 0;
-        width: min(280px, 86vw);
+        width: min(248px, 86vw);
+        height: 100%;
         transform: translateX(-105%);
-        transition: transform 200ms ease;
-        box-shadow: 12px 0 30px rgba(53, 37, 33, 0.08);
+        transition: transform 220ms ease;
+        box-shadow: 12px 0 30px rgba(53, 37, 33, 0.12);
     }
     main.gc-app.is-nav-open .gc-side { transform: none; }
     .gc-split,
@@ -6183,9 +6516,6 @@ button.qo-answer:disabled { cursor: default; }
         font-size: 0.54rem;
     }
     .gc-cal-nav strong { font-size: 1rem; }
-    .gc-user strong,
-    .gc-user-meta span { display: none; }
-    .gc-user .gc-bell-count { display: inline-block; }
     .gc-user-avatar { display: grid; }
     .gc-bell-panel {
         position: fixed;
@@ -6204,5 +6534,386 @@ button.qo-answer:disabled { cursor: default; }
     .gc-bell-mark-all,
     .gc-bell-inbox-link {
         transition: none;
+    }
+    main.gc-app.platform-hub,
+    main.gc-app.platform-hub .gc-side,
+    main.gc-app.platform-hub .gc-brand-block,
+    main.gc-app.platform-hub .gc-nav > span,
+    main.gc-app.platform-hub .gc-side-account .gc-user-meta,
+    main.gc-app.platform-hub .gc-side-logout span,
+    main.gc-app.platform-hub .gc-side-foot-copy,
+    main.gc-app.platform-hub .gc-side-toggle {
+        transition: none;
+    }
+    main.gc-app.platform-hub.is-hw-studio-focus > .gc-side,
+    .gc-hw-chrome-toggle {
+        transition: none;
+    }
+}
+
+/* —— Teacher / Owner portal chrome (Learny red + cream) —— */
+main.gc-app.platform-hub[data-role="admin"],
+main.gc-app.platform-hub[data-role="owner"] {
+    --hub-red: #C93632;
+    --hub-red-deep: #A92B28;
+    --hub-cream: #F6F1E6;
+    --hub-surface: #FFFCF6;
+    --hub-rose: #F4DDD7;
+    --hub-sand: #E8DFCF;
+    --hub-text: #302924;
+    --hub-muted: #81766C;
+    --hub-line: #E4D9C8;
+    --hub-side: 240px;
+    --hub-side-collapsed: 72px;
+    background: var(--hub-cream);
+    color: var(--hub-text);
+    grid-template-columns: var(--hub-side) minmax(0, 1fr);
+}
+
+main.gc-app.platform-hub[data-role="admin"].is-side-collapsed,
+main.gc-app.platform-hub[data-role="owner"].is-side-collapsed {
+    --hub-side: var(--hub-side-collapsed);
+}
+
+main.gc-app.platform-hub[data-role="admin"] > .gc-side,
+main.gc-app.platform-hub[data-role="owner"] > .gc-side {
+    gap: 0.55rem;
+    padding: 1rem;
+    background: #A92B28;
+    border-right: none;
+    color: #FFFCF6;
+    opacity: 1;
+}
+
+main.gc-app.platform-hub[data-role="admin"] .gc-side-label,
+main.gc-app.platform-hub[data-role="owner"] .gc-side-label {
+    display: block;
+    color: #F1C7BF;
+}
+
+main.gc-app.platform-hub[data-role="admin"] .gc-brand,
+main.gc-app.platform-hub[data-role="owner"] .gc-brand {
+    color: #FFFCF6;
+    font-size: 1.22rem;
+}
+
+main.gc-app.platform-hub[data-role="admin"] .gc-brand-sub,
+main.gc-app.platform-hub[data-role="owner"] .gc-brand-sub {
+    display: block;
+    margin: 0.2rem 0 0;
+    color: #F1C7BF;
+    font-size: 0.68rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+main.gc-app.platform-hub[data-role="admin"] .gc-side-toggle,
+main.gc-app.platform-hub[data-role="owner"] .gc-side-toggle {
+    border-color: rgba(255, 252, 246, 0.28);
+    background: rgba(255, 252, 246, 0.1);
+    color: #FFFCF6;
+}
+
+main.gc-app.platform-hub[data-role="admin"] .gc-side-toggle:hover,
+main.gc-app.platform-hub[data-role="owner"] .gc-side-toggle:hover {
+    background: rgba(255, 252, 246, 0.18);
+}
+
+main.gc-app.platform-hub[data-role="admin"] .gc-nav,
+main.gc-app.platform-hub[data-role="owner"] .gc-nav {
+    color: #FFFCF6;
+    border-radius: 10px;
+    font-weight: 500;
+}
+
+main.gc-app.platform-hub[data-role="admin"] .gc-nav:hover,
+main.gc-app.platform-hub[data-role="owner"] .gc-nav:hover {
+    background: rgba(255, 252, 246, 0.12);
+    color: #FFFCF6;
+}
+
+main.gc-app.platform-hub[data-role="admin"] .gc-nav.is-current,
+main.gc-app.platform-hub[data-role="owner"] .gc-nav.is-current {
+    background: #FFFCF6;
+    color: #A92B28;
+    box-shadow: none;
+    font-weight: 600;
+}
+
+main.gc-app.platform-hub[data-role="admin"] .gc-side-foot,
+main.gc-app.platform-hub[data-role="owner"] .gc-side-foot {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    padding: 0.65rem 0.55rem;
+    border-radius: 12px;
+    background: rgba(0, 0, 0, 0.14);
+    color: #FFFCF6;
+}
+
+main.gc-app.platform-hub[data-role="admin"] .gc-side-mascot,
+main.gc-app.platform-hub[data-role="owner"] .gc-side-mascot {
+    width: 2.15rem;
+    height: 2.15rem;
+    flex: none;
+    object-fit: contain;
+}
+
+main.gc-app.platform-hub[data-role="admin"] .gc-side-foot-copy,
+main.gc-app.platform-hub[data-role="owner"] .gc-side-foot-copy {
+    min-width: 0;
+}
+
+main.gc-app.platform-hub[data-role="admin"] .gc-side-foot-copy strong,
+main.gc-app.platform-hub[data-role="owner"] .gc-side-foot-copy strong {
+    display: block;
+    font-size: 0.78rem;
+    font-weight: 700;
+}
+
+main.gc-app.platform-hub[data-role="admin"] .gc-side-foot-copy p,
+main.gc-app.platform-hub[data-role="owner"] .gc-side-foot-copy p {
+    margin: 0.1rem 0 0;
+    color: #F1C7BF;
+    font-size: 0.72rem;
+    font-weight: 500;
+    line-height: 1.35;
+}
+
+main.gc-app.platform-hub[data-role="admin"] .gc-side-account,
+main.gc-app.platform-hub[data-role="owner"] .gc-side-account {
+    padding-top: 0.55rem;
+    border-top: 1px solid rgba(255, 252, 246, 0.18);
+}
+
+main.gc-app.platform-hub[data-role="admin"] .gc-side-account .gc-user,
+main.gc-app.platform-hub[data-role="owner"] .gc-side-account .gc-user {
+    color: #FFFCF6;
+}
+
+main.gc-app.platform-hub[data-role="admin"] .gc-side-account .gc-user-meta strong,
+main.gc-app.platform-hub[data-role="owner"] .gc-side-account .gc-user-meta strong {
+    color: #FFFCF6;
+    font-size: 0.88rem;
+    font-weight: 700;
+}
+
+main.gc-app.platform-hub[data-role="admin"] .gc-side-account #hub-role-label,
+main.gc-app.platform-hub[data-role="owner"] .gc-side-account #hub-role-label {
+    color: #F1C7BF;
+    font-size: 0.72rem;
+    font-weight: 500;
+}
+
+main.gc-app.platform-hub[data-role="admin"] .gc-side-logout,
+main.gc-app.platform-hub[data-role="owner"] .gc-side-logout {
+    color: #F1C7BF;
+}
+
+main.gc-app.platform-hub[data-role="admin"] .gc-side-logout:hover,
+main.gc-app.platform-hub[data-role="owner"] .gc-side-logout:hover {
+    color: #FFFCF6;
+    background: rgba(255, 252, 246, 0.12);
+}
+
+main.gc-app.platform-hub[data-role="admin"] header.gc-top,
+main.gc-app.platform-hub[data-role="owner"] header.gc-top {
+    min-height: 56px;
+    padding: 0.45rem 1.25rem;
+    background: #FFFCF6 !important;
+    border-bottom: 1px solid var(--hub-line);
+}
+
+main.gc-app.platform-hub[data-role="admin"] header.gc-top h1,
+main.gc-app.platform-hub[data-role="owner"] header.gc-top h1 {
+    color: var(--hub-text);
+    font-size: 1rem;
+    font-weight: 800;
+}
+
+main.gc-app.platform-hub[data-role="admin"] .gc-bell,
+main.gc-app.platform-hub[data-role="owner"] .gc-bell,
+main.gc-app.platform-hub[data-role="admin"] .gc-sfx,
+main.gc-app.platform-hub[data-role="owner"] .gc-sfx {
+    width: 38px;
+    height: 38px;
+    border-radius: 999px;
+    border-color: var(--hub-sand);
+    background: var(--hub-surface);
+    color: var(--hub-text);
+}
+
+main.gc-app.platform-hub[data-role="admin"] .gc-user-avatar,
+main.gc-app.platform-hub[data-role="owner"] .gc-user-avatar {
+    width: 2.15rem;
+    height: 2.15rem;
+    background: #FFFCF6;
+    color: #A92B28 !important;
+    box-shadow: none;
+}
+
+main.gc-app.platform-hub[data-role="admin"] .gc-workspace:has(.gc-home),
+main.gc-app.platform-hub[data-role="owner"] .gc-workspace:has(.gc-home),
+main.gc-app.platform-hub[data-role="admin"] .gc-workspace:has(.hw-lib),
+main.gc-app.platform-hub[data-role="owner"] .gc-workspace:has(.hw-lib) {
+    padding: clamp(0.95rem, 1.8vw, 1.25rem) clamp(1rem, 2.4vw, 1.75rem) clamp(1.1rem, 2vw, 1.5rem);
+}
+
+main.gc-app.platform-hub[data-role="admin"] .gc-welcome h2,
+main.gc-app.platform-hub[data-role="owner"] .gc-welcome h2 {
+    margin: 0.15rem 0 0;
+    font-size: clamp(1.25rem, 1.1rem + 0.8vw, 1.65rem);
+    font-weight: 800;
+    color: var(--hub-text);
+}
+
+main.gc-app.platform-hub[data-role="admin"] .gc-welcome p,
+main.gc-app.platform-hub[data-role="owner"] .gc-welcome p,
+main.gc-app.platform-hub[data-role="admin"] .gc-welcome .gc-lead,
+main.gc-app.platform-hub[data-role="owner"] .gc-welcome .gc-lead {
+    color: var(--hub-muted);
+    font-weight: 600;
+}
+
+main.gc-app.platform-hub[data-role="admin"] .gc-welcome,
+main.gc-app.platform-hub[data-role="owner"] .gc-welcome {
+    margin-bottom: 0.85rem;
+}
+
+/* Collapsed desktop rail — fade/clip labels while --hub-side animates */
+main.gc-app.platform-hub.is-side-collapsed .gc-brand-block,
+main.gc-app.platform-hub.is-side-collapsed .gc-nav > span,
+main.gc-app.platform-hub.is-side-collapsed .gc-side-account .gc-user-meta,
+main.gc-app.platform-hub.is-side-collapsed .gc-side-logout span,
+main.gc-app.platform-hub.is-side-collapsed .gc-side-foot-copy {
+    max-width: 0;
+    margin-left: 0;
+    margin-right: 0;
+    opacity: 0;
+    pointer-events: none;
+}
+
+main.gc-app.platform-hub.is-side-collapsed .gc-brand-sub,
+main.gc-app.platform-hub.is-side-collapsed .gc-side-label {
+    display: none;
+}
+
+main.gc-app.platform-hub .gc-side-account .gc-user-meta,
+main.gc-app.platform-hub .gc-side-logout span,
+main.gc-app.platform-hub .gc-side-foot-copy {
+    max-width: 12rem;
+    overflow: hidden;
+    white-space: nowrap;
+    opacity: 1;
+    transition: opacity 140ms ease, max-width 240ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+main.gc-app.platform-hub.is-side-collapsed .gc-side {
+    padding-left: 0.5rem;
+    padding-right: 0.5rem;
+    align-items: center;
+}
+
+main.gc-app.platform-hub.is-side-collapsed .gc-side-head {
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+}
+
+main.gc-app.platform-hub.is-side-collapsed .gc-side-toggle {
+    margin-inline: auto;
+}
+
+main.gc-app.platform-hub.is-side-collapsed .gc-nav-list,
+main.gc-app.platform-hub.is-side-collapsed .gc-nav-list > div {
+    align-items: center;
+    width: 100%;
+}
+
+main.gc-app.platform-hub.is-side-collapsed .gc-nav {
+    position: relative;
+    box-sizing: border-box;
+    justify-content: center;
+    align-items: center;
+    gap: 0;
+    width: 2.75rem;
+    min-width: 2.75rem;
+    max-width: 2.75rem;
+    min-height: 2.75rem;
+    margin-inline: auto;
+    padding: 0;
+}
+
+main.gc-app.platform-hub.is-side-collapsed .gc-nav > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+main.gc-app.platform-hub.is-side-collapsed .gc-nav svg {
+    margin: 0;
+}
+
+main.gc-app.platform-hub.is-side-collapsed .gc-side-bottom {
+    align-items: center;
+    width: 100%;
+}
+
+main.gc-app.platform-hub.is-side-collapsed .gc-side-foot {
+    display: grid;
+    place-items: center;
+    justify-content: center;
+    align-items: center;
+    gap: 0;
+    width: 2.75rem;
+    margin-inline: auto;
+    padding: 0.4rem;
+}
+
+main.gc-app.platform-hub.is-side-collapsed .gc-side-foot-copy {
+    display: none;
+}
+
+main.gc-app.platform-hub.is-side-collapsed .gc-side-mascot {
+    display: block;
+    margin: 0 auto;
+    object-fit: contain;
+    object-position: center;
+}
+
+main.gc-app.platform-hub.is-side-collapsed .gc-side-account {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+
+main.gc-app.platform-hub.is-side-collapsed .gc-side-account .gc-user {
+    justify-content: center;
+    width: 2.75rem;
+}
+
+main.gc-app.platform-hub.is-side-collapsed .gc-side-logout {
+    width: 2.75rem;
+    margin-inline: auto;
+    justify-content: center;
+    padding-left: 0;
+    padding-right: 0;
+}
+
+@media (max-width: 900px) {
+    main.gc-app.platform-hub[data-role="admin"],
+    main.gc-app.platform-hub[data-role="owner"],
+    main.gc-app.platform-hub[data-role="admin"].is-side-collapsed,
+    main.gc-app.platform-hub[data-role="owner"].is-side-collapsed {
+        grid-template-columns: minmax(0, 1fr);
     }
 }

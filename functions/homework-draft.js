@@ -60,10 +60,11 @@ function lessonPrompt(lines) {
   return `You write homework for Japanese elementary school students learning English.
 Read the pasted lines as one lesson. Neighboring lines are the topic, so choose the classroom or game meaning (iron beside wood and stone is てつ, not an iron for clothes).
 For each line, in the same order, return:
+- en: copy the English line exactly as given. Do not change spelling, capitalization, punctuation, spacing, or wording. Do not add a period or question mark.
 - ja: a short natural meaning in hiragana, classroom register, at most 40 characters. Keep names as names.
-- distractorsEn: exactly 3 English options that change the meaning. Do not repeat the line or each other. Only one option may be correct.
+- distractorsEn: exactly 3 English options that change the meaning. Do not repeat the given en or each other. Only one option may be correct.
 - distractorsJa: exactly 3 Japanese options that change the meaning. Do not repeat ja or each other.
-Do not rewrite the English. Do not add lines.
+Do not add lines.
 Return JSON only: {"lines":[{"en":"","ja":"","distractorsEn":["","",""],"distractorsJa":["","",""]}]}
 
 Lines:
@@ -74,8 +75,10 @@ function translationPrompt(lines) {
   const numbered = lines.map((line, index) => `${index + 1}. ${line}`).join("\n");
   return `You translate English lesson lines for Japanese elementary school students.
 Read the pasted lines as one lesson. Neighboring lines are the topic, so choose the classroom or game meaning (iron beside wood and stone is てつ, not an iron for clothes).
-For each line, in the same order, return ja: a short natural meaning in hiragana, classroom register, at most 40 characters. Keep names as names.
-Do not rewrite the English. Do not add lines. Do not write answer choices.
+For each line, in the same order, return:
+- en: copy the English line exactly as given. Do not change spelling, capitalization, punctuation, spacing, or wording. Do not add a period or question mark.
+- ja: a short natural meaning in hiragana, classroom register, at most 40 characters. Keep names as names.
+Do not add lines. Do not write answer choices.
 Return JSON only: {"lines":[{"en":"","ja":""}]}
 
 Lines:
@@ -179,8 +182,21 @@ function capWarningFor(request, lines) {
     : [];
 }
 
-function packDraft(rows, extraWarnings = []) {
-  const built = buildLessonQuestions(rows, { seed: Date.now() % 100000 });
+function normalizeTypes(raw) {
+  const source = raw && typeof raw === "object" ? raw : {};
+  return {
+    multipleChoice: source.multipleChoice !== false,
+    matching: source.matching !== false,
+    spelling: source.spelling !== false,
+    sentence: source.sentence !== false,
+  };
+}
+
+function packDraft(rows, extraWarnings = [], types) {
+  const built = buildLessonQuestions(rows, {
+    seed: Date.now() % 100000,
+    types: normalizeTypes(types),
+  });
   if (!built.questions.length) {
     throw new HttpsError("invalid-argument", built.error || "この英語では問題を作れません。");
   }
@@ -190,6 +206,7 @@ function packDraft(rows, extraWarnings = []) {
     questions: questionsForEditor(prepared.questions),
     vocab: built.vocab,
     warnings: [...extraWarnings, ...built.warnings],
+    settings: { types: normalizeTypes(types) },
   };
 }
 
@@ -230,7 +247,7 @@ exports.draftLessonHomework = onCall({
       console.warn("[homework-draft] distractors failed", error?.message || error);
       throw new HttpsError("internal", "問題を作れませんでした。もう一度お試しください。");
     }
-    return packDraft(lessonRowsFromConfirmed(confirmed, modelLines));
+    return packDraft(lessonRowsFromConfirmed(confirmed, modelLines), [], request.data?.types);
   }
 
   const lines = lessonInputs(request.data?.text ?? request.data?.texts);
@@ -244,5 +261,9 @@ exports.draftLessonHomework = onCall({
     throw new HttpsError("internal", "問題を作れませんでした。もう一度お試しください。");
   }
   const translated = lessonTranslationRows(lines, modelLines);
-  return packDraft(lessonRowsFromConfirmed(translated, modelLines), capWarningFor(request, lines));
+  return packDraft(
+    lessonRowsFromConfirmed(translated, modelLines),
+    capWarningFor(request, lines),
+    request.data?.types,
+  );
 });

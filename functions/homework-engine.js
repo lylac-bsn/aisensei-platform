@@ -672,13 +672,15 @@ function makeLessonChoice({ id, promptJa, promptEn, speak, lang, answer, distrac
 
 /**
  * Build pack-v1 questions from lesson lines that already have Japanese meanings.
- * English text is kept as given. Distractors that match the answer are dropped.
+ * English text is always kept exactly as the teacher wrote it.
  */
 function alignLessonRows(teacherLines, modelLines) {
   const rows = (Array.isArray(modelLines) ? modelLines : []).filter((row) => row && typeof row === "object");
   const used = new Set();
   return teacherLines.map((en, index) => {
-    let found = rows.findIndex((row, rowIndex) => !used.has(rowIndex) && norm(row.en) === norm(en));
+    let found = rows.findIndex((row, rowIndex) => !used.has(rowIndex) && (
+      norm(row.en) === norm(en) || lettersOnly(row.en) === lettersOnly(en)
+    ));
     if (found < 0 && rows[index] && !used.has(index)) found = index;
     if (found >= 0) used.add(found);
     const row = found >= 0 ? rows[found] : {};
@@ -717,6 +719,15 @@ function buildLessonQuestions(rawLines, options = {}) {
   const warnings = [];
   const seen = new Set();
   const lines = [];
+  const types = {
+    multipleChoice: options.types?.multipleChoice !== false,
+    matching: options.types?.matching !== false,
+    spelling: options.types?.spelling !== false,
+    sentence: options.types?.sentence !== false,
+  };
+  if (!TYPES.some((type) => types[type])) {
+    return { questions: [], vocab: [], warnings, error: "問題の種類を1つ以上選んでください。" };
+  }
   let droppedForCap = false;
   (Array.isArray(rawLines) ? rawLines : []).forEach((raw) => {
     const en = clip(raw?.en, 120);
@@ -750,68 +761,102 @@ function buildLessonQuestions(rawLines, options = {}) {
   const questions = [];
   lines.forEach((line, index) => {
     const number = index + 1;
-    const othersEn = lines.filter((item) => norm(item.en) !== norm(line.en)).map((item) => item.en);
-    const othersJa = lines.filter((item) => norm(item.ja) !== norm(line.ja)).map((item) => item.ja);
-    const enPick = lessonDistractors(line.en, [othersEn, line.distractorsEn, LESSON_EN_FALLBACK], random, 3, hasLatin);
-    const jaPick = lessonDistractors(line.ja, [othersJa, line.distractorsJa, LESSON_JA_FALLBACK], random, 3, hasKana);
-    if (!enPick.short) {
-      const promptJa = clip(`${line.ja}は英語で？`, 80);
-      questions.push(makeLessonChoice({
-        id: `ls-ja-${number}`,
-        promptJa,
-        promptEn: "",
-        speak: promptJa,
-        lang: "ja",
-        answer: line.en,
-        distractors: enPick.picked,
-        vocabKey: norm(line.en),
-        review: enPick.usedFallback,
-        random,
-        lessonKind: "ja-to-en",
-        lessonEn: line.en,
-      }));
-    } else {
-      warnings.push(`「${line.en}」の英語の選択肢が足りません。`);
+    if (types.multipleChoice) {
+      const othersEn = lines.filter((item) => norm(item.en) !== norm(line.en)).map((item) => item.en);
+      const othersJa = lines.filter((item) => norm(item.ja) !== norm(line.ja)).map((item) => item.ja);
+      const enPick = lessonDistractors(line.en, [othersEn, line.distractorsEn, LESSON_EN_FALLBACK], random, 3, hasLatin);
+      const jaPick = lessonDistractors(line.ja, [othersJa, line.distractorsJa, LESSON_JA_FALLBACK], random, 3, hasKana);
+      if (!enPick.short) {
+        const promptJa = clip(`${line.ja}は英語で？`, 80);
+        questions.push(makeLessonChoice({
+          id: `ls-ja-${number}`,
+          promptJa,
+          promptEn: "",
+          speak: promptJa,
+          lang: "ja",
+          answer: line.en,
+          distractors: enPick.picked,
+          vocabKey: norm(line.en),
+          review: enPick.usedFallback,
+          random,
+          lessonKind: "ja-to-en",
+          lessonEn: line.en,
+        }));
+      } else {
+        warnings.push(`「${line.en}」の英語の選択肢が足りません。`);
+      }
+      if (!jaPick.short) {
+        questions.push(makeLessonChoice({
+          id: `ls-en-${number}`,
+          promptJa: "えいごの いみは？",
+          promptEn: line.en,
+          speak: line.en,
+          lang: "en",
+          answer: line.ja,
+          distractors: jaPick.picked,
+          vocabKey: norm(line.en),
+          review: jaPick.usedFallback,
+          random,
+          lessonKind: "en-to-ja",
+          lessonEn: line.en,
+        }));
+      } else {
+        warnings.push(`「${line.en}」の日本語の選択肢が足りません。`);
+      }
     }
-    if (!jaPick.short) {
-      questions.push(makeLessonChoice({
-        id: `ls-en-${number}`,
-        promptJa: "えいごの いみは？",
-        promptEn: line.en,
-        speak: line.en,
-        lang: "en",
-        answer: line.ja,
-        distractors: jaPick.picked,
-        vocabKey: norm(line.en),
-        review: jaPick.usedFallback,
-        random,
-        lessonKind: "en-to-ja",
-        lessonEn: line.en,
-      }));
-    } else {
-      warnings.push(`「${line.en}」の日本語の選択肢が足りません。`);
+    if (types.spelling) {
+      const spelling = makeSpelling({ ja: line.ja, en: line.en }, true, `ls-spell-${number}`);
+      if (spelling) {
+        spelling.source = "lesson";
+        spelling.lessonKind = "spelling";
+        spelling.lessonEn = line.en;
+        spelling.approved = false;
+        spelling.review = false;
+        questions.push(spelling);
+      }
     }
-    const tokens = tokenize(line.en);
-    if (tokens.length >= 2 && tokens.length <= 10) {
-      const sentence = makeSentence(
-        { ja: line.ja, en: line.en, sentenceJa: line.ja, sentenceEn: line.en },
-        pairs,
-        "beginner",
-        "ja-to-en",
-        random,
-        `ls-sent-${number}`,
-        0,
-      );
-      if (sentence) {
-        sentence.source = "lesson";
-        sentence.lessonKind = "order";
-        sentence.lessonEn = line.en;
-        sentence.approved = false;
-        sentence.review = false;
-        questions.push(sentence);
+    if (types.sentence) {
+      const tokens = tokenize(line.en);
+      if (tokens.length >= 2 && tokens.length <= 10) {
+        const sentence = makeSentence(
+          { ja: line.ja, en: line.en, sentenceJa: line.ja, sentenceEn: line.en },
+          pairs,
+          "beginner",
+          "ja-to-en",
+          random,
+          `ls-sent-${number}`,
+          0,
+        );
+        if (sentence) {
+          sentence.source = "lesson";
+          sentence.lessonKind = "order";
+          sentence.lessonEn = line.en;
+          sentence.approved = false;
+          sentence.review = false;
+          questions.push(sentence);
+        }
       }
     }
   });
+  if (types.matching) {
+    const groups = matchGroups(pairs);
+    if (pairs.length < 2) {
+      warnings.push("線つなぎには2語以上必要です。");
+    } else if (!groups.length) {
+      warnings.push("線つなぎを作れる単語が足りません。");
+    } else {
+      groups.forEach((group, index) => {
+        const matching = makeMatching(group, random, `ls-match-${index + 1}`);
+        if (!matching) return;
+        matching.source = "lesson";
+        matching.lessonKind = "matching";
+        matching.lessonEn = group.map((pair) => pair.en).join(", ");
+        matching.approved = false;
+        matching.review = Boolean(matching.review);
+        questions.push(matching);
+      });
+    }
+  }
   if (!questions.length) return { questions: [], vocab: [], warnings: [...new Set(warnings)], error: "この英語では問題を作れません。" };
   const vocab = lines.map((line) => {
     const tokens = tokenize(line.en);

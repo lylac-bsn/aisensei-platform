@@ -5,10 +5,11 @@ import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from
 import { getFirestore, doc, getDoc } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-firestore.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-app.js";
 import { renderPlatformPanel } from "./platform-booking.js?v=20261106-cal";
-import { renderSchoolPanel, renderReport, stopNotificationWatch, watchNotifications } from "./platform-school.js?v=20261116-qplay";
-import { renderHome } from "./platform-home.js?v=20261106-teacher";
+import { renderSchoolPanel, renderReport, stopNotificationWatch, watchNotifications } from "./platform-school.js?v=20261129-immersive7";
+import { renderHome } from "./platform-home.js?v=20261128-loading";
 import { classIdFromHash, consumeOpenReport, rememberClass, teachLabActive } from "./teacher-context.js?v=20261106-teacher";
 import { preloadHomeworkSfx, setSfxEnabled, sfxEnabled } from "./homework-sfx.js?v=20261031-hw-voicefix";
+import { showHubLoading, hideHubLoading, withHubLoading } from "./hub-loading.js?v=20261129-immersive7";
 
 const firebaseConfig = {
   apiKey: "AIzaSyD4QAYLn2KBxAZ6HZNpzlHS4aNZE9KwAtQ",
@@ -94,8 +95,10 @@ document.addEventListener("click", (event) => {
         if (platformPanel) platformPanel.hidden = true;
         const pageTitle = document.getElementById('hub-page-title');
         if (pageTitle) pageTitle.textContent = 'ホーム';
-        platformHub?.classList.remove('is-nav-open');
-        platformHub?.querySelectorAll('.gc-nav.is-current').forEach((item) => item.classList.remove('is-current'));
+        closeMobileNav();
+        platformHub?.querySelectorAll('.gc-nav').forEach((item) => {
+            item.classList.toggle('is-current', item.id === 'hub-home');
+        });
         try {
             sessionStorage.removeItem('gc-hub-action');
         } catch {
@@ -187,7 +190,7 @@ document.addEventListener("click", (event) => {
         children: '<circle cx="12" cy="8" r="3"/><path d="M6 19c1-3 3-4.5 6-4.5S17 16 18 19"/>',
         tickets: '<path d="M4 8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2a2 2 0 0 0 0-4z"/>',
         inbox: '<path d="M4 6h16v12H4z"/><path d="m4 8 8 5 8-5"/>',
-        'publish-class': '<path d="M5 19V7l7-3 7 3v12"/><path d="M9 19v-6h6v6"/>',
+        'publish-class': '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18"/>',
         attendance: '<circle cx="12" cy="8" r="3"/><path d="M6 19c1-3 3-4.5 6-4.5 1.2 0 2.2.3 3.1.8"/><path d="m15 16 2 2 4-4"/>',
         'assign-homework': '<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M9 12h6M9 16h4"/>',
         'ticket-settings': '<path d="M4 8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2a2 2 0 0 0 0-4z"/>',
@@ -200,17 +203,55 @@ document.addEventListener("click", (event) => {
 
     function decorateNav() {
         document.querySelectorAll('.gc-nav').forEach((item) => {
+            const label = item.getAttribute('data-hub-label')
+                || item.querySelector('span')?.textContent?.trim()
+                || '';
+            if (label) item.title = label;
             if (item.querySelector('svg')) return;
             const action = item.dataset.hubAction || (item.id === 'hub-home' ? 'home' : 'admin');
             item.insertAdjacentHTML('afterbegin', navSvg(action));
         });
     }
 
+    const SIDE_COLLAPSE_KEY = 'gc-side-collapsed';
+    const MOBILE_NAV_MQ = window.matchMedia('(max-width: 900px)');
+
+    function syncNavScrim() {
+        const scrim = document.getElementById('gc-nav-scrim');
+        if (!scrim || !platformHub) return;
+        const open = platformHub.classList.contains('is-nav-open') && MOBILE_NAV_MQ.matches;
+        scrim.hidden = !open;
+    }
+
+    function setSideCollapsed(collapsed) {
+        if (!platformHub) return;
+        platformHub.classList.toggle('is-side-collapsed', collapsed);
+        const toggle = document.getElementById('gc-side-toggle');
+        if (toggle) {
+            toggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+            toggle.setAttribute('aria-label', collapsed ? 'サイドバーをひらく' : 'サイドバーをたたむ');
+            toggle.title = collapsed ? 'サイドバーをひらく' : 'サイドバーをたたむ';
+        }
+        try {
+            localStorage.setItem(SIDE_COLLAPSE_KEY, collapsed ? '1' : '0');
+        } catch {
+            /* ignore */
+        }
+    }
+
+    function closeMobileNav() {
+        platformHub?.classList.remove('is-nav-open');
+        syncNavScrim();
+    }
+
     function paintDashboard() {
         const dash = document.getElementById('hub-dash');
         if (!dash) return;
         const name = document.getElementById('hub-user-name')?.textContent || '';
-        renderHome(dash, currentHubRole, name === 'アカウント' ? '' : name).catch((error) => {
+        withHubLoading(
+            () => renderHome(dash, currentHubRole, name === 'アカウント' ? '' : name),
+            'ホームをよみこみ中…',
+        ).catch((error) => {
             dash.textContent = error.message;
         });
     }
@@ -239,6 +280,11 @@ document.addEventListener("click", (event) => {
         && (location.hostname === 'localhost' || location.hostname === '127.0.0.1');
 
     async function openHomeworkLab() {
+        try {
+            sessionStorage.removeItem('gc-hub-action');
+        } catch {
+            /* ignore */
+        }
         showHub('admin', 'プレビュー', 'lab');
         if (hubMenu) hubMenu.hidden = true;
         if (hubPanel) hubPanel.hidden = false;
@@ -269,7 +315,7 @@ document.addEventListener("click", (event) => {
                 /* ignore */
             }
         };
-        const { mountHomeworkHub } = await import('./homework-library.js?v=20261116-qplay');
+        const { mountHomeworkHub } = await import('./homework-library.js?v=20261129-immersive7');
         const labCall = async (name, data) => {
             if (name === 'saveHomeworkPack') {
                 const id = data.id || `lab${packs.size + 1}`;
@@ -400,21 +446,27 @@ document.addEventListener("click", (event) => {
         };
         const openHub = async () => {
             panel._stopAttendance?.();
-            await mountHomeworkHub(panel, {
-                lab: true,
-                db,
-                uid: 'lab',
-                role: 'owner',
-                callFunction: labCall,
-                openReport: async () => {
-                    if (panel._confirmLeave && !(await panel._confirmLeave())) return;
-                    panel._stopAttendance?.();
-                    await renderReport(panel, null, "lab", {
-                        lab: true,
-                        onCreateHomework: () => openHub(),
-                    });
-                },
-            });
+            await withHubLoading(
+                () => mountHomeworkHub(panel, {
+                    lab: true,
+                    db,
+                    uid: 'lab',
+                    role: 'owner',
+                    callFunction: labCall,
+                    openReport: async () => {
+                        if (panel._confirmLeave && !(await panel._confirmLeave())) return;
+                        panel._stopAttendance?.();
+                        await withHubLoading(
+                            () => renderReport(panel, null, "lab", {
+                                lab: true,
+                                onCreateHomework: () => openHub(),
+                            }),
+                            'レポートをよみこみ中…',
+                        );
+                    },
+                }),
+                '宿題をよみこみ中…',
+            );
         };
         await openHub();
     }
@@ -430,18 +482,28 @@ document.addEventListener("click", (event) => {
     onAuthStateChanged(auth, async (user) => {
         if (homeworkLab || teachLabActive()) return;
         if (user) {
-            const userRef = doc(db, "users", user.uid);
-            const snap = await getDoc(userRef);
-            
-            if (!snap.exists()) {
-                loginError.textContent = 'アカウントが見つかりません。先生に連絡してください。';
-                await signOut(auth);
-                return;
-            }
+            showHubLoading('よみこみ中…');
+            try {
+                const userRef = doc(db, "users", user.uid);
+                const snap = await getDoc(userRef);
 
-            const userData = snap.data() || {};
-            showHub(userData.role, userData.displayName || '', user.uid);
+                if (!snap.exists()) {
+                    loginError.textContent = 'アカウントが見つかりません。先生に連絡してください。';
+                    await signOut(auth);
+                    return;
+                }
+
+                const userData = snap.data() || {};
+                showHub(userData.role, userData.displayName || '', user.uid);
+                setLoginLoading(false);
+            } catch (error) {
+                loginError.textContent = error?.message || 'よみこみに失敗しました。';
+                setLoginLoading(false);
+            } finally {
+                hideHubLoading();
+            }
         } else {
+            hideHubLoading();
             showLogin();
         }
     });
@@ -458,6 +520,40 @@ document.addEventListener("click", (event) => {
 
     document.getElementById('gc-menu')?.addEventListener('click', () => {
         platformHub?.classList.toggle('is-nav-open');
+        syncNavScrim();
+    });
+
+    document.getElementById('gc-nav-scrim')?.addEventListener('click', () => {
+        closeMobileNav();
+    });
+
+    document.getElementById('gc-side-toggle')?.addEventListener('click', () => {
+        if (MOBILE_NAV_MQ.matches) {
+            platformHub?.classList.toggle('is-nav-open');
+            syncNavScrim();
+            return;
+        }
+        setSideCollapsed(!platformHub?.classList.contains('is-side-collapsed'));
+    });
+
+    document.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape') return;
+        if (platformHub?.classList.contains('is-nav-open')) {
+            closeMobileNav();
+        }
+    });
+
+    try {
+        if (localStorage.getItem(SIDE_COLLAPSE_KEY) === '1') {
+            setSideCollapsed(true);
+        }
+    } catch {
+        /* ignore */
+    }
+
+    MOBILE_NAV_MQ.addEventListener?.('change', () => {
+        if (!MOBILE_NAV_MQ.matches) closeMobileNav();
+        else syncNavScrim();
     });
 
     const canLeavePanel = async () => {
@@ -494,19 +590,22 @@ document.addEventListener("click", (event) => {
                 ? '宿題'
                 : fullLabel;
         }
-        platformHub.classList.remove('is-nav-open');
+        closeMobileNav();
         platformHub.querySelectorAll('.gc-nav').forEach((item) => {
             item.classList.toggle('is-current', item.getAttribute('data-hub-action') === action);
         });
         if (hubMenu) hubMenu.hidden = true;
         hubPanel.hidden = false;
+        const loadingLabel = `${actionBtn.getAttribute('data-hub-label') || 'ページ'}をよみこみ中…`;
         if (action === 'class-workspace') {
             if (hubPlaceholder) hubPlaceholder.hidden = true;
             const panel = document.getElementById('hub-panel-platform');
             if (panel) {
                 panel.hidden = false;
-                const { renderClassWorkspace } = await import('./platform-workspace.js?v=20261106-teacher5');
-                renderClassWorkspace(panel, currentHubRole).catch((error) => {
+                await withHubLoading(async () => {
+                    const { renderClassWorkspace } = await import('./platform-workspace.js?v=20261106-teacher5');
+                    await renderClassWorkspace(panel, currentHubRole);
+                }, loadingLabel).catch((error) => {
                     panel.textContent = error.message;
                 });
             }
@@ -518,13 +617,13 @@ document.addEventListener("click", (event) => {
             if (panel) {
                 panel.hidden = false;
                 const reportClass = action === 'assign-homework' ? consumeOpenReport() : '';
-                if (reportClass) {
-                    renderReport(panel, db, auth.currentUser?.uid || "", { focusClassId: reportClass }).catch((error) => {
-                        panel.textContent = error.message;
-                    });
-                    return;
-                }
-                renderSchoolPanel(panel, action).catch((error) => {
+                await withHubLoading(async () => {
+                    if (reportClass) {
+                        await renderReport(panel, db, auth.currentUser?.uid || "", { focusClassId: reportClass });
+                        return;
+                    }
+                    await renderSchoolPanel(panel, action);
+                }, loadingLabel).catch((error) => {
                     panel.textContent = error.message;
                 });
             }
@@ -535,7 +634,12 @@ document.addEventListener("click", (event) => {
             const panel = document.getElementById('hub-panel-platform');
             if (panel) {
                 panel.hidden = false;
-                renderPlatformPanel(panel, action, currentHubRole);
+                await withHubLoading(
+                    () => renderPlatformPanel(panel, action, currentHubRole),
+                    loadingLabel,
+                ).catch((error) => {
+                    panel.textContent = error?.message || String(error);
+                });
             }
             return;
         }
