@@ -4874,7 +4874,8 @@ body.hw-drawer-open { overflow: hidden; }
 .gc-workspace:has(.gc-learn-hub.is-playing:has(.hw-done)) {
     display: flex;
     flex-direction: column;
-    overflow: hidden;
+    overflow-x: hidden;
+    overflow-y: auto;
 }
 
 .gc-workspace:has(.hw-done) > #hub-panel,
@@ -4888,15 +4889,14 @@ body.hw-drawer-open { overflow: hidden; }
 .gc-learn-hub.is-playing:has(.hw-done),
 .gc-learn-play:has(.hw-done),
 .hw-play-stage:has(> .hw-done) {
-    position: relative;
     display: flex;
     flex-direction: column;
     flex: 1 1 auto;
     width: 100% !important;
     max-width: none !important;
     min-width: 0;
-    min-height: 0;
-    height: 100%;
+    min-height: calc(100dvh - 5.5rem);
+    height: auto;
     margin: 0;
 }
 
@@ -4904,10 +4904,11 @@ body.hw-drawer-open { overflow: hidden; }
 #hub-panel:has(.hw-play-stage:has(> .hw-done)) > .hw-play-stage,
 #hub-panel-platform:has(.hw-play-stage:has(> .hw-done)) > .hw-play-stage,
 .gc-learn-play:has(.hw-done) {
-    position: relative;
+    display: flex;
+    flex-direction: column;
     flex: 1 1 auto;
-    min-height: 0;
-    height: 100%;
+    min-height: calc(100dvh - 5.5rem);
+    height: auto;
     width: 100%;
 }
 
@@ -4917,8 +4918,8 @@ main.gc-app.platform-hub.is-hw-focus .gc-learn-hub.is-playing,
 main.gc-app.platform-hub.is-hw-focus .gc-learn-play:has(.hw-play),
 main.gc-app.platform-hub.is-hw-focus .gc-learn-play:has(.hw-done),
 main.gc-app.platform-hub.is-hw-focus .hw-play-stage:has(> .hw-done) {
-    min-height: 0;
-    height: 100%;
+    min-height: 100dvh;
+    height: auto;
 }
 
 .hw-play-deco {
@@ -6186,58 +6187,61 @@ main.gc-app.platform-hub.is-hw-studio-focus .hw-play.hw-review-intro {
 .hw-done {
     --hw-done-cream: #F6F1E6;
     --hw-done-ink: #302924;
+    --hw-done-chrome: 5.5rem;
     box-sizing: border-box;
-    /* Fill the play stage / learn-play host exactly — no dvh overflow fights. */
-    position: absolute;
-    inset: 0;
-    z-index: 1;
-    display: block;
-    width: auto;
+    /* Relative + min-height: never collapse if a parent height chain is incomplete. */
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    width: 100%;
     height: auto;
-    min-height: 0;
+    min-height: calc(100dvh - var(--hw-done-chrome));
     margin: 0;
     padding: 0;
     text-align: center;
     background: var(--hw-done-cream);
     overflow: hidden;
     overscroll-behavior: contain;
-    container-type: size;
+    container-type: inline-size;
     container-name: hw-done;
 }
 
-main.gc-app.platform-hub.is-hw-focus .hw-done,
+main.gc-app.platform-hub.is-hw-focus .hw-done {
+    --hw-done-chrome: 0rem;
+    min-height: 100dvh;
+}
+
 main.gc-app.platform-hub.is-hw-studio-focus .hw-done,
 .hw-play-stage:has(> .hw-done) > .hw-done,
 .gc-learn-play:has(.hw-done) > .hw-done {
-    position: absolute;
-    inset: 0;
-    width: auto;
-    height: auto;
-    min-height: 0;
+    min-height: calc(100dvh - 5.5rem);
 }
 
 .hw-play-stage:has(> .hw-done) {
     position: relative;
+    display: flex;
+    flex-direction: column;
     flex: 1 1 auto;
-    min-height: 0;
-    height: 100%;
+    min-height: calc(100dvh - 5.5rem);
+    height: auto;
 }
 
 main.gc-app.platform-hub.is-hw-studio-focus .hw-play-stage:has(> .hw-done) {
-    min-height: 0;
-    height: 100%;
+    min-height: calc(100dvh - 5.5rem);
+    height: auto;
 }
 
 .hw-done-workspace {
-    position: absolute;
-    inset: 0;
+    position: relative;
     z-index: 0;
     display: flex;
+    flex: 1 1 auto;
     align-items: center;
     justify-content: center;
-    width: auto;
+    width: 100%;
     max-width: none;
-    min-height: 0;
+    min-height: calc(100dvh - var(--hw-done-chrome, 5.5rem));
     height: auto;
     margin: 0;
     padding: clamp(0.4rem, 1.5vmin, 1rem) clamp(0.55rem, 2vmin, 1.25rem);
@@ -6245,6 +6249,10 @@ main.gc-app.platform-hub.is-hw-studio-focus .hw-play-stage:has(> .hw-done) {
     overflow-y: auto;
     overscroll-behavior: contain;
     box-sizing: border-box;
+}
+
+main.gc-app.platform-hub.is-hw-focus .hw-done-workspace {
+    min-height: 100dvh;
 }
 
 .hw-done-decor {
@@ -6272,7 +6280,7 @@ main.gc-app.platform-hub.is-hw-studio-focus .hw-play-stage:has(> .hw-done) {
     position: absolute;
     left: clamp(0rem, 1.2vw, 1.25rem);
     top: clamp(18%, 26%, 34%);
-    width: clamp(6.5rem, min(15vw, 20cqh), 14rem);
+    width: clamp(6.5rem, min(15vw, 20vh), 14rem);
     height: auto;
     object-fit: contain;
     transform-origin: center center;
@@ -6282,8 +6290,8 @@ main.gc-app.platform-hub.is-hw-studio-focus .hw-play-stage:has(> .hw-done) {
 .hw-done-peek {
     position: absolute;
     right: clamp(-2.5rem, -2vw, 0rem);
-    bottom: clamp(-2rem, -2.5cqh, 0rem);
-    width: clamp(12rem, min(30vw, 40cqh), 28rem);
+    bottom: clamp(-2rem, -2.5vh, 0rem);
+    width: clamp(12rem, min(30vw, 40vh), 28rem);
     height: auto;
     object-fit: contain;
     object-position: right bottom;
