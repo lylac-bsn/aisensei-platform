@@ -5,15 +5,12 @@ import {
 import { confirmAction } from "./ui-confirm.js?v=20261031-hw-voicefix";
 import {
   GAME_LABEL, LEVEL_LABEL, REPEAT_LABEL,
-  calendarView, saveCalendarView, classPhase, clockLabel, consumePrefill, escapeHtml,
+  saveCalendarView, classPhase, clockLabel, consumePrefill, escapeHtml,
   jstKey, jstParts, jstStamp, labClasses, labDeleteClass, labSaveClass, openWorkspace,
   phaseLabel, rememberPrefill, seatLabel, teachLabActive,
-} from "./teacher-context.js?v=20261106-teacher";
+} from "./teacher-context.js?v=20261204-month1";
 
 const REGION = "https://asia-northeast1-ai-sensei-8849b.cloudfunctions.net";
-const START_HOUR = 8;
-const END_HOUR = 21;
-const HOUR_PX = 52;
 const WEEKDAY = ["日", "月", "火", "水", "木", "金", "土"];
 
 async function callFunction(name, data) {
@@ -52,10 +49,6 @@ function monthCells(year, month) {
   return Array.from({ length: 42 }, (_, index) => shiftKey(start, index));
 }
 
-function minutesOf(date) {
-  const parts = jstParts(date);
-  return Number(parts.hour) * 60 + Number(parts.minute);
-}
 
 function mapClass(item) {
   const data = item.data ? item.data() : item;
@@ -77,26 +70,6 @@ function mapClass(item) {
   };
 }
 
-function layoutColumns(events) {
-  const items = events
-    .map((item) => ({
-      item,
-      start: minutesOf(item.startsAt),
-      end: Math.max(minutesOf(item.startsAt) + 30, minutesOf(item.endsAt)),
-    }))
-    .sort((a, b) => a.start - b.start || a.end - b.end);
-  const columns = [];
-  items.forEach((entry) => {
-    const column = columns.find((lane) => lane[lane.length - 1].end <= entry.start);
-    if (column) column.push(entry);
-    else columns.push([entry]);
-    entry.column = columns.findIndex((lane) => lane.includes(entry));
-  });
-  items.forEach((entry) => {
-    entry.columns = columns.length || 1;
-  });
-  return items;
-}
 
 export async function renderTeacherCalendar(root) {
   root.hidden = false;
@@ -107,12 +80,13 @@ export async function renderTeacherCalendar(root) {
     presets: [],
     availability: { hours: {}, blocks: [] },
     policy: null,
-    view: calendarView(),
+    view: "month",
     anchor: jstKey(new Date()),
     query: "",
     notice: "",
     noticeKind: "",
   };
+  saveCalendarView("month");
   const reload = () => loadState(state);
   try {
     await reload();
@@ -125,7 +99,6 @@ export async function renderTeacherCalendar(root) {
     bind(root, state, paint, reload);
   };
   paint();
-  focusNow(root);
   try {
     if (sessionStorage.getItem("gc-open-create") === "1") {
       sessionStorage.removeItem("gc-open-create");
@@ -150,16 +123,18 @@ async function loadState(state) {
     getDoc(doc(db, "teacherPrivate", uid, "availability", "settings")),
     getDoc(doc(db, "settings", "classPolicy")),
   ]);
-  state.classes = classes.docs.map(mapClass).filter((item) => item.status !== "cancelled");
+  state.classes = classes.docs
+    .map(mapClass)
+    .filter((item) => item.status !== "cancelled" && item.teacherId === uid);
   state.presets = presets.docs.map((item) => ({ id: item.id, ...item.data() }));
   state.availability = availability.exists() ? availability.data() : { hours: {}, blocks: [] };
   state.policy = policy.exists() ? policy.data() : null;
 }
 
 function shell(state) {
-  const title = state.view === "week" ? weekTitle(state.anchor) : monthTitle(state.anchor);
+  const title = monthTitle(state.anchor);
   return `
-    <div class="td-cal${state.view === "month" ? " is-month" : ""}">
+    <div class="td-cal is-month">
       <header class="td-cal-bar">
         <div>
           <p class="td-kicker">マイカレンダー</p>
@@ -167,20 +142,16 @@ function shell(state) {
         </div>
         <div class="td-cal-tools">
           <button type="button" class="td-text" id="td-today">今日</button>
-          <button type="button" class="td-icon" id="td-prev" aria-label="前へ">‹</button>
+          <button type="button" class="td-icon" id="td-prev" aria-label="前の月">‹</button>
           <strong>${escapeHtml(title)}</strong>
-          <button type="button" class="td-icon" id="td-next" aria-label="次へ">›</button>
-          <div class="td-switch" role="group" aria-label="表示">
-            <button type="button" data-view="week" class="${state.view === "week" ? "is-on" : ""}">週</button>
-            <button type="button" data-view="month" class="${state.view === "month" ? "is-on" : ""}">月</button>
-          </div>
+          <button type="button" class="td-icon" id="td-next" aria-label="次の月">›</button>
           <button type="button" class="td-text" id="td-hours">対応可能時間</button>
           <button type="button" class="td-primary" id="td-create">＋ クラスを作成</button>
         </div>
       </header>
       <label class="td-search"><input id="td-find" placeholder="クラスを検索" value="${escapeHtml(state.query)}" autocomplete="off"></label>
       <p class="td-note${state.noticeKind ? ` is-${state.noticeKind}` : ""}"${state.notice ? "" : " hidden"}>${escapeHtml(state.notice)}</p>
-      ${state.view === "week" ? weekHtml(state) : monthHtml(state)}
+      ${monthHtml(state)}
       ${agendaHtml(state)}
     </div>`;
 }
@@ -190,62 +161,11 @@ function visibleClasses(state) {
   return state.classes.filter((item) => !queryText || `${item.title} ${item.game} ${item.difficulty}`.toLowerCase().includes(queryText));
 }
 
-function weekTitle(anchor) {
-  const keys = weekKeys(anchor);
-  return `${labelKey(keys[0])} – ${labelKey(keys[6])}`;
-}
-
 function monthTitle(anchor) {
   const [year, month] = anchor.split("-");
   return `${Number(year)}年${Number(month)}月`;
 }
 
-function labelKey(key) {
-  return `${Number(key.slice(5, 7))}/${Number(key.slice(8))}`;
-}
-
-function weekHtml(state) {
-  const keys = weekKeys(state.anchor);
-  const today = jstKey(new Date());
-  const classes = visibleClasses(state);
-  const hours = Array.from({ length: END_HOUR - START_HOUR }, (_, index) => START_HOUR + index);
-  const now = new Date();
-  const nowMin = minutesOf(now);
-  const showNow = keys.includes(today) && nowMin >= START_HOUR * 60 && nowMin <= END_HOUR * 60;
-  return `
-    <div class="td-week" style="--hour:${HOUR_PX}px">
-      <div class="td-week-head">
-        <span></span>
-        ${keys.map((key) => `<button type="button" class="td-dayhead${key === today ? " is-today" : ""}" data-day="${key}">${WEEKDAY[new Date(`${key}T12:00:00+09:00`).getUTCDay()]}<strong>${Number(key.slice(-2))}</strong></button>`).join("")}
-      </div>
-      <div class="td-week-body">
-        <div class="td-hours">${hours.map((hour) => `<span>${hour}:00</span>`).join("")}</div>
-        ${keys.map((key) => {
-          const events = layoutColumns(classes.filter((item) => item.startsAt && jstKey(item.startsAt) === key));
-          return `<div class="td-col${key === today ? " is-today" : ""}" data-day="${key}">
-            ${hours.map((hour) => `<button type="button" class="td-slot" data-slot="${key}T${pad(hour)}:00" aria-label="${labelKey(key)} ${hour}時にクラスを作成"></button>`).join("")}
-            ${events.map(eventBlock).join("")}
-            ${showNow && key === today ? `<i class="td-now" style="top:${((nowMin - START_HOUR * 60) / 60) * HOUR_PX}px"></i>` : ""}
-          </div>`;
-        }).join("")}
-      </div>
-    </div>`;
-}
-
-function eventBlock(entry) {
-  const start = Math.max(entry.start, START_HOUR * 60);
-  const end = Math.min(entry.end, END_HOUR * 60);
-  if (end <= start) return "";
-  const top = ((start - START_HOUR * 60) / 60) * HOUR_PX;
-  const height = Math.max(36, ((end - start) / 60) * HOUR_PX - 4);
-  const width = 100 / entry.columns;
-  const phase = classPhase(entry.item);
-  return `<button type="button" class="td-event is-${phase} is-${escapeHtml(entry.item.game)}" data-class="${escapeHtml(entry.item.id)}"
-      style="top:${top}px;height:${height}px;left:calc(${entry.column * width}% + 3px);width:calc(${width}% - 6px)">
-      <strong>${escapeHtml(entry.item.title)}</strong>
-      <small>${escapeHtml(clockLabel(entry.item.startsAt))} ${escapeHtml(seatLabel(entry.item))}</small>
-    </button>`;
-}
 
 function monthHtml(state) {
   const [year, month] = state.anchor.split("-").map(Number);
@@ -290,7 +210,7 @@ function agendaHtml(state) {
         ${list.map((item) => `<button type="button" class="td-agenda-card is-${classPhase(item)}" data-class="${escapeHtml(item.id)}">
           <span>${escapeHtml(clockLabel(item.startsAt))}–${escapeHtml(clockLabel(item.endsAt))}</span>
           <strong>${escapeHtml(item.title)}</strong>
-          <small>${escapeHtml(GAME_LABEL[item.game] || "")} · ${escapeHtml(LEVEL_LABEL[item.difficulty] || "")} · ${escapeHtml(seatLabel(item))}人</small>
+          <small>${escapeHtml(GAME_LABEL[item.game] || "")} · ${escapeHtml(LEVEL_LABEL[item.difficulty] || "")} · ${escapeHtml(seatLabel(item))}人 · ${escapeHtml(item.teacherName || "先生")}</small>
           <em>${phaseLabel(classPhase(item))}</em>
         </button>`).join("") || `<p class="td-empty">この日のクラスはありません。</p>`}
       </div>
@@ -317,17 +237,9 @@ function bind(root, state, paint, reload) {
   root.querySelector("#td-today").onclick = () => {
     state.anchor = jstKey(new Date());
     paint();
-    focusNow(root);
   };
   root.querySelector("#td-prev").onclick = () => shiftView(state, -1, paint);
   root.querySelector("#td-next").onclick = () => shiftView(state, 1, paint);
-  root.querySelectorAll("[data-view]").forEach((button) => {
-    button.onclick = () => {
-      state.view = button.dataset.view;
-      saveCalendarView(state.view);
-      paint();
-    };
-  });
   root.querySelector("#td-create").onclick = () => openCreate(root, state, paint, reload, { date: state.anchor });
   root.querySelector("#td-hours").onclick = () => openAvailability(root, state, paint);
   root.querySelectorAll("[data-class]").forEach((button) => {
@@ -342,46 +254,13 @@ function bind(root, state, paint, reload) {
       paint();
     };
   });
-  root.querySelectorAll("[data-slot]").forEach((button) => {
-    button.onclick = (event) => {
-      event.stopPropagation();
-      const [date, time] = button.dataset.slot.split("T");
-      openCreate(root, state, paint, reload, { date, time });
-    };
-  });
-  paintBusy(root, state);
 }
 
-function focusNow(root) {
-  const mark = root.querySelector(".td-now");
-  const body = root.querySelector(".td-week-body");
-  if (!mark || !body) return;
-  body.scrollTop = Math.max(0, mark.offsetTop - body.clientHeight * 0.35);
-}
-
-function paintBusy(root, state) {
-  root.querySelectorAll(".td-col").forEach((column) => {
-    (state.availability.blocks || []).forEach((block) => {
-      const start = new Date(Number(block.startAt));
-      const end = new Date(Number(block.endAt));
-      if (!block.startAt || jstKey(start) !== column.dataset.day) return;
-      const mark = document.createElement("div");
-      mark.className = "td-busy";
-      mark.style.top = `${((minutesOf(start) - START_HOUR * 60) / 60) * HOUR_PX}px`;
-      mark.style.height = `${Math.max(18, ((minutesOf(end) - minutesOf(start)) / 60) * HOUR_PX)}px`;
-      mark.textContent = block.kind === "holiday" ? "休み" : "対応不可";
-      column.appendChild(mark);
-    });
-  });
-}
 
 function shiftView(state, direction, paint) {
-  if (state.view === "week") state.anchor = shiftKey(state.anchor, direction * 7);
-  else {
-    const [year, month] = state.anchor.split("-").map(Number);
-    const next = new Date(Date.UTC(year, month - 1 + direction, 1));
-    state.anchor = `${next.getUTCFullYear()}-${pad(next.getUTCMonth() + 1)}-01`;
-  }
+  const [year, month] = state.anchor.split("-").map(Number);
+  const next = new Date(Date.UTC(year, month - 1 + direction, 1));
+  state.anchor = `${next.getUTCFullYear()}-${pad(next.getUTCMonth() + 1)}-01`;
   paint();
 }
 
@@ -466,15 +345,22 @@ function openCreate(root, state, paint, reload, prefill) {
     event.preventDefault();
     const status = dialog.querySelector("#td-form-status");
     const button = dialog.querySelector("#td-publish");
+    if (button?.disabled) return;
+    const idleLabel = button?.textContent || "クラスを公開する";
     button.disabled = true;
+    button.classList.add("is-loading");
+    button.setAttribute("aria-busy", "true");
+    button.textContent = "公開しています…";
     status.hidden = false;
-    status.textContent = "保存しています…";
+    status.textContent = "公開しています…";
     try {
       const payload = readPayload(form);
       if (!Number.isFinite(payload.startsAt) || payload.endsAt <= payload.startsAt) throw new Error("終了は開始よりあとにしてください。");
-      if (teachLabActive()) labSaveClass(payload);
-      else {
-        await callFunction("publishClass", {
+      let classId = "";
+      if (teachLabActive()) {
+        classId = labSaveClass(payload)?.[0] || "";
+      } else {
+        const published = await callFunction("publishClass", {
           title: payload.title,
           game: payload.game,
           difficulty: payload.difficulty,
@@ -486,16 +372,26 @@ function openCreate(root, state, paint, reload, prefill) {
           status: payload.status,
           instructions: payload.instructions,
         });
+        classId = published?.id || published?.ids?.[0] || "";
       }
       close();
+      if (classId && payload.status !== "draft") {
+        try { sessionStorage.setItem("gc-focus-day", jstKey(new Date(payload.startsAt))); } catch { /* ignore */ }
+        openWorkspace(classId, "overview");
+        return;
+      }
       await reload();
       state.anchor = jstKey(new Date(payload.startsAt));
       state.notice = payload.status === "draft" ? "下書きを保存しました。" : "クラスを公開しました。";
       state.noticeKind = "ok";
       paint();
     } catch (error) {
-      status.textContent = error.message;
+      console.error("[publishClass]", error);
+      status.textContent = error?.message || "公開できませんでした。もう一度ためしてください。";
       button.disabled = false;
+      button.classList.remove("is-loading");
+      button.removeAttribute("aria-busy");
+      button.textContent = idleLabel;
     }
   };
   dialog.showModal();

@@ -5,6 +5,12 @@ import { checkIcon, shapeIcon } from "./collab-icons.js";
 import { confirmAction } from "./ui-confirm.js?v=20261031-hw-voicefix";
 import { openWorkspace, peekClass, peekReturn, teachLabActive } from "./teacher-context.js?v=20261106-teacher";
 import { unlockHomeworkAudio } from "./homework-audio.js?v=20261116-qplay";
+import {
+  journalPreviewHtml,
+  paintJournalPreview,
+  bindMobilePreviewToggle,
+} from "./teacher-report-journal.js?v=20261207-rptclean1";
+import { panelLoadingHtml } from "./hub-loading.js?v=20261205-loadui1";
 
 async function callFunction(name, data) {
   const user = getAuth().currentUser;
@@ -39,6 +45,18 @@ function noteMillis(value) {
 
 function noteWhen(ms) {
   if (!ms) return "";
+  const now = Date.now();
+  const diff = now - ms;
+  if (diff >= 0 && diff < 45 * 1000) return "たった今";
+  if (diff >= 0 && diff < 60 * 60 * 1000) return `${Math.max(1, Math.floor(diff / 60000))}分前`;
+  if (diff >= 0 && diff < 24 * 60 * 60 * 1000) return `${Math.max(1, Math.floor(diff / 3600000))}時間前`;
+  const dayKey = (value) => new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Tokyo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(value));
+  if (dayKey(ms) === dayKey(now - 86400000)) return "昨日";
   return new Date(ms).toLocaleString("ja-JP", {
     timeZone: "Asia/Tokyo",
     month: "numeric",
@@ -116,20 +134,26 @@ export function watchNotifications(uid, role) {
   if ((!family && !staff) || !uid) return;
 
   const BELL_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 7 3 7 3 7H3s3 0 3-7"/><path d="M10 19a2 2 0 0 0 4 0"/></svg>';
+  const CHECK_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg>';
+  const CHEVRON_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
   const NOTE_ICONS = {
-    homework: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h6.2A2.3 2.3 0 0 1 13.5 6.8V20a1.6 1.6 0 0 0-1.6-1.6H5z"/><path d="M19 4.5h-6.2A2.3 2.3 0 0 0 10.5 6.8V20a1.6 1.6 0 0 1 1.6-1.6H19z"/></svg>',
-    report: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 13.5 9l5.5 1.5L13.5 12 12 17.5 10.5 12 5 10.5 10.5 9 12 3.5z"/><path d="M18.5 15.2 19 17l1.8.5L19 18l-.5 1.8L18 18l-1.8-.5L18 17l.5-1.8z"/></svg>',
-    booking: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M8 3.5v3M16 3.5v3M4 9.5h16"/></svg>',
-    note: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3.6 2.3 4.7 5.2.8-3.8 3.6.9 5.2L12 15.8 7.4 17.9l.9-5.2L4.5 9.1l5.2-.8z"/></svg>',
-    alert: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.5 20.5 19h-17z"/><path d="M12 10v4M12 16.5h.01"/></svg>',
+    homework: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4.5h9.5A2.5 2.5 0 0 1 18 7v13.5l-3-1.5-3 1.5-3-1.5-3 1.5z"/><path d="M9 9h6M9 12.5h6"/></svg>',
+    report: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5h7.5L18.5 8v11.5a1.5 1.5 0 0 1-1.5 1.5H7a1.5 1.5 0 0 1-1.5-1.5v-14A1.5 1.5 0 0 1 7 4.5z"/><path d="M14.5 4.5V8H18"/><path d="M9 12h6M9 15.5h4"/></svg>',
+    booking: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M8 3.5v3M16 3.5v3M3.5 9.5h17"/><path d="m9.5 14.5 1.6 1.6 3.4-3.6"/></svg>',
+    message: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="6" width="17" height="12" rx="2"/><path d="m4.5 7.5 7.5 6 7.5-6"/></svg>',
+    note: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 7 3 7 3 7H3s3 0 3-7"/><path d="M10 19a2 2 0 0 0 4 0"/></svg>',
+    alert: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M8 3.5v3M16 3.5v3M3.5 9.5h17"/><path d="m10 13 4 4M14 13l-4 4"/></svg>',
   };
 
   const kindMeta = (kind) => {
-    if (kind === "homework") return { label: "宿題", tone: "peach", icon: "homework" };
-    if (kind === "report") return { label: "レポート", tone: "lavender", icon: "report" };
-    if (kind === "booking") return { label: "お知らせ", tone: "mint", icon: "booking" };
-    if (kind === "alert" || kind === "important") return { label: "重要", tone: "pink", icon: "alert" };
-    return { label: "お知らせ", tone: "yellow", icon: "note" };
+    if (kind === "homework") return { label: "宿題", tone: "homework", icon: "homework" };
+    if (kind === "report") return { label: "レッスンレポート", tone: "report", icon: "report" };
+    if (kind === "booking") return { label: "レッスン予約", tone: "booking", icon: "booking" };
+    if (kind === "message") return { label: "メッセージ", tone: "message", icon: "message" };
+    if (kind === "alert" || kind === "important" || kind === "cancel" || kind === "cancelled") {
+      return { label: "レッスン変更", tone: "alert", icon: "alert" };
+    }
+    return { label: "お知らせ", tone: "note", icon: "note" };
   };
 
   const previewText = (body) => {
@@ -242,12 +266,14 @@ export function watchNotifications(uid, role) {
   const closePanel = () => {
     panel.hidden = true;
     panel.classList.remove("is-open");
+    bell.classList.remove("is-open");
     bell.setAttribute("aria-expanded", "false");
   };
 
   const openPanel = () => {
     panel.hidden = false;
     bell.setAttribute("aria-expanded", "true");
+    bell.classList.add("is-open");
     requestAnimationFrame(() => {
       if (!panel.hidden) panel.classList.add("is-open");
     });
@@ -265,59 +291,78 @@ export function watchNotifications(uid, role) {
   };
 
   const paint = () => {
-    const rows = merged();
+    const allRows = merged();
     const seen = seenNoteKeys(uid);
-    const unreadRows = rows.filter((row) => isUnread(row, seen));
+    const unreadRows = allRows.filter((row) => isUnread(row, seen));
     const unseen = unreadRows.length;
+    const filter = panel.dataset.bellFilter === "unread" ? "unread" : "all";
+    const rows = filter === "unread" ? unreadRows : allRows;
     badge.hidden = unseen < 1;
-    badge.textContent = unseen > 0 ? String(unseen) : "";
-    badge.setAttribute("aria-label", unseen > 0 ? `未読のおしらせ ${unseen}件` : "通知");
-    badge.title = unseen > 0 ? `未読 ${unseen}件` : "";
+    badge.textContent = "";
+    badge.removeAttribute("title");
+    bell.classList.toggle("has-unread", unseen > 0);
+    bell.setAttribute("aria-label", unseen > 0 ? `通知（未読 ${unseen}件）` : "通知");
 
-    const listHtml = rows.length
-      ? rows.map((row) => {
+    let listHtml = "";
+    if (!rows.length) {
+      if (filter === "unread") {
+        listHtml = `<div class="gc-bell-empty">
+          <span class="gc-bell-empty-ico is-ok" aria-hidden="true">${CHECK_ICON}</span>
+          <strong>すべてのお知らせを確認しました</strong>
+          <p>未読のお知らせはありません。</p>
+        </div>`;
+      } else {
+        listHtml = `<div class="gc-bell-empty">
+          <span class="gc-bell-empty-ico" aria-hidden="true">${BELL_ICON}</span>
+          <strong>${family ? "新しいお知らせはまだないよ！" : "新しいお知らせはありません"}</strong>
+          <p>${family ? "レッスンや宿題のお知らせがここに届くよ。" : "レッスンや宿題のお知らせがここに届きます。"}</p>
+        </div>`;
+      }
+    } else {
+      listHtml = rows.map((row) => {
         const meta = kindMeta(row.kind);
         const unread = isUnread(row, seen);
         const icon = NOTE_ICONS[meta.icon] || NOTE_ICONS.note;
+        const hasDestination = Boolean(row.action);
         return `
           <button type="button"
             class="gc-bell-item tone-${meta.tone}${unread ? " is-new" : ""}"
-            data-note-action="${escapeHtml(row.action)}"
+            data-note-action="${escapeHtml(row.action || "")}"
             data-note-key="${escapeHtml(row.key)}"
             data-note-class="${escapeHtml(row.classId || "")}"
             data-inbox-id="${escapeHtml(row.inboxId || "")}">
             <span class="gc-bell-item-ico" aria-hidden="true">${icon}</span>
             <span class="gc-bell-item-body">
+              <span class="gc-bell-item-kind">${escapeHtml(meta.label)}</span>
               <span class="gc-bell-item-title">${escapeHtml(row.title)}</span>
               <span class="gc-bell-item-preview">${escapeHtml(previewText(row.body))}</span>
-              <span class="gc-bell-item-tag">${meta.label}</span>
+              <span class="gc-bell-item-time">${escapeHtml(noteWhen(row.time))}</span>
             </span>
-            <span class="gc-bell-item-meta">
-              <small>${escapeHtml(noteWhen(row.time))}</small>
-              ${unread ? `<span class="gc-bell-dot" aria-label="未読"></span>` : ""}
+            <span class="gc-bell-item-aside">
+              ${unread ? `<span class="gc-bell-dot" aria-label="未読"></span>` : `<span class="gc-bell-dot-spacer" aria-hidden="true"></span>`}
+              ${hasDestination ? `<span class="gc-bell-chevron" aria-hidden="true">${CHEVRON_ICON}</span>` : ""}
             </span>
           </button>`;
-      }).join("")
-      : `<div class="gc-bell-empty">
-          <span class="gc-bell-empty-ico" aria-hidden="true">${BELL_ICON}</span>
-          <strong>${staff ? "まだ通知はありません" : "まだ おしらせはないよ！"}</strong>
-          <p>${staff ? "予約やクラスの変更があると、ここに表示されます。" : "新しい しゅくだいや レポートが とどいたら ここに でるよ"}</p>
-        </div>`;
+      }).join("");
+    }
 
     panel.innerHTML = `
       <div class="gc-bell-head">
         <div class="gc-bell-head-left">
-          <span class="gc-bell-head-ico" aria-hidden="true">${BELL_ICON}</span>
-          <strong>おしらせ</strong>
-          ${unseen ? `<span class="gc-bell-head-count">${unseen > 9 ? "9+" : unseen}</span>` : ""}
+          <strong>お知らせ</strong>
+          ${unseen ? `<span class="gc-bell-head-count" aria-label="未読 ${unseen}件">${unseen > 9 ? "9+" : unseen}</span>` : ""}
         </div>
-        ${unseen ? `<button type="button" class="gc-bell-mark-all" data-bell-mark-all>すべて既読</button>` : ""}
+        ${unseen ? `<button type="button" class="gc-bell-mark-all" data-bell-mark-all>${CHECK_ICON}<span>すべて既読にする</span></button>` : ""}
+      </div>
+      <div class="gc-bell-filters" role="tablist" aria-label="お知らせフィルター">
+        <button type="button" class="gc-bell-filter${filter === "all" ? " is-on" : ""}" data-bell-filter="all" role="tab" aria-selected="${filter === "all"}">すべて</button>
+        <button type="button" class="gc-bell-filter${filter === "unread" ? " is-on" : ""}" data-bell-filter="unread" role="tab" aria-selected="${filter === "unread"}">未読${unseen ? ` (${unseen})` : ""}</button>
       </div>
       <div class="gc-bell-list">${listHtml}</div>
       <div class="gc-bell-foot">
         <button type="button" class="gc-bell-inbox-link" data-note-action="inbox">
-          <span>すべてのおしらせを見る</span>
-          <span aria-hidden="true">→</span>
+          <span>すべてのお知らせを見る</span>
+          <span aria-hidden="true">${CHEVRON_ICON}</span>
         </button>
       </div>`;
   };
@@ -346,6 +391,12 @@ export function watchNotifications(uid, role) {
 
   panel.onclick = (event) => {
     event.stopPropagation();
+    const filterBtn = event.target.closest("[data-bell-filter]");
+    if (filterBtn) {
+      panel.dataset.bellFilter = filterBtn.dataset.bellFilter || "all";
+      paint();
+      return;
+    }
     if (event.target.closest("[data-bell-mark-all]")) {
       markRowsRead(merged().filter((row) => isUnread(row, seenNoteKeys(uid))));
       paint();
@@ -364,7 +415,7 @@ export function watchNotifications(uid, role) {
     }
     closePanel();
     paint();
-    goHubAction(action);
+    if (action) goHubAction(action);
   };
 
   document.addEventListener("click", onDocumentClick);
@@ -379,6 +430,8 @@ export function watchNotifications(uid, role) {
     bell.onclick = null;
     panel.onclick = null;
     bell.hidden = true;
+    bell.classList.remove("has-unread");
+    bell.setAttribute("aria-label", "通知");
     closePanel();
     badge.hidden = true;
   };
@@ -760,55 +813,75 @@ export async function renderReport(root, db, uid, reportOptions = {}) {
   let presentCount = 0;
   let loadToken = 0;
   let sending = false;
+  let reportSent = false;
+  let teacherReportDocs = null;
   const openHomework = reportOptions.onOpenHomework || reportOptions.onCreateHomework;
+  const onBackToDashboard = reportOptions.onBackToDashboard;
+  const onSentSuccess = reportOptions.onSentSuccess;
   root.innerHTML = `
-    ${teacherReturnBar()}
     <div class="hw-switch-shell hw-report-shell">
       <div class="hw-section-tabs" role="tablist" aria-label="宿題とレポート">
         <button type="button" class="hw-section-tab" data-section="homework" role="tab" aria-selected="false">宿題</button>
         <button type="button" class="hw-section-tab is-current" data-section="report" role="tab" aria-selected="true">レポート</button>
       </div>
-      <div class="gc-report-layout">
+      ${typeof onBackToDashboard === "function" ? `
+      <div class="lr-detail-nav">
+        <button type="button" class="lr-btn-ghost" id="lr-editor-back">← レポート一覧に戻る</button>
+        <p class="lr-breadcrumb">レポート一覧 ＞ レポート作成</p>
+      </div>` : ""}
+      <div class="lr-mobile-toggle" role="tablist" aria-label="編集とプレビュー">
+        <button type="button" data-mobile-view="edit" role="tab" aria-selected="true" class="is-current">編集</button>
+        <button type="button" data-mobile-view="preview" role="tab" aria-selected="false">プレビュー</button>
+      </div>
+      <div class="gc-report-layout is-show-edit">
         <div class="gc-report">
-          <div class="gc-pick">
-            <p class="gc-kicker">クラス</p>
-            <button type="button" id="class-pick" class="gc-pick-btn" aria-haspopup="listbox" aria-expanded="false">
-              <span id="class-pick-label"><strong>クラスがありません</strong><small>担当クラスが表示されます</small></span>
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
-            </button>
-            <div id="class-menu" class="gc-pick-menu" hidden>
-              <input id="class-find" type="search" placeholder="クラス名・日時で検索" autocomplete="off">
-              <div id="class-options" role="listbox"></div>
+          <section class="lr-section">
+            <p class="lr-section-title">クラス</p>
+            <div class="gc-pick">
+              <button type="button" id="class-pick" class="gc-pick-btn" aria-haspopup="listbox" aria-expanded="false">
+                <span id="class-pick-label"><strong>クラスがありません</strong><small>担当クラスが表示されます</small></span>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+              </button>
+              <div id="class-menu" class="gc-pick-menu" hidden>
+                <input id="class-find" type="search" placeholder="クラス名・日時で検索" autocomplete="off">
+                <div id="class-options" role="listbox"></div>
+              </div>
             </div>
-          </div>
-          <div class="gc-report-bar">
-            <p id="attend-summary">出席を確認しています。</p>
-            ${lab ? "" : `<button type="button" class="gc-text-btn" data-hub-action="attendance" data-hub-label="出席">出席を編集</button>`}
-          </div>
-          <label class="gc-report-label">今日のレッスン内容
-            <textarea id="summary" maxlength="600" placeholder="今日の授業で練習したことや、生徒の様子を書いてください。"></textarea>
-          </label>
-          <div class="gc-report-words">
-            <div class="gc-phrase-head"><span>英語</span><span>日本語</span><span></span></div>
-            <div id="phrase-rows"></div>
-            <button type="button" class="gc-text-btn" id="add-phrase">＋ 単語を追加</button>
-            <p class="gc-report-note">この単語はレポートに載ります。</p>
-          </div>
-          <div id="recipients" class="gc-report-to"></div>
+            <div class="lr-meta-row" id="report-status-row" aria-live="polite">
+              <span class="lr-status is-muted" id="attend-chip">出席を確認中</span>
+              <span class="lr-status is-muted" id="sent-chip">送信状況を確認中</span>
+            </div>
+          </section>
+          <section class="lr-section">
+            <p class="lr-section-title">出席</p>
+            <div class="gc-report-bar">
+              <p id="attend-summary">出席を確認しています。</p>
+              ${lab ? "" : `<button type="button" class="gc-text-btn" data-hub-action="attendance" data-hub-label="出席">出席を編集</button>`}
+            </div>
+          </section>
+          <section class="lr-section">
+            <label class="gc-report-label lr-field">今日のレッスン内容
+              <textarea id="summary" maxlength="600" placeholder="今日の授業で練習したことや、生徒の様子を書いてください。"></textarea>
+            </label>
+          </section>
+          <section class="lr-section">
+            <p class="lr-section-title">今日の単語</p>
+            <div class="gc-report-words">
+              <div class="gc-phrase-head"><span>英語</span><span>日本語</span><span></span></div>
+              <div id="phrase-rows"></div>
+              <button type="button" class="gc-text-btn" id="add-phrase">＋ 単語を追加</button>
+              <p class="gc-report-note">3〜10組。レポートに載ります。</p>
+            </div>
+          </section>
+          <section class="lr-section">
+            <div id="recipients" class="gc-report-to"></div>
+          </section>
           <div class="gc-report-actions">
             <p id="school-status" class="gc-save-note" role="status"></p>
             <button type="button" class="gc-primary" id="send-report">${lab ? "プレビューを更新" : "レポートを送る"}</button>
           </div>
         </div>
-        <aside class="gc-report-preview" aria-label="届くレポートの見え方">
-          <p class="gc-kicker">生徒・保護者に届く見た目</p>
-          <article class="gc-report-card" id="report-preview-card">
-            <small id="report-preview-when">きょうのクラスレポート</small>
-            <strong>クラスレポート</strong>
-            <p id="report-preview-summary" class="gc-report-card-empty">レッスン内容を書くと、ここに表示されます。</p>
-            <ul id="report-preview-words" hidden></ul>
-          </article>
-        </aside>
+        ${journalPreviewHtml()}
       </div>
     </div>`;
   const status = root.querySelector("#school-status");
@@ -816,44 +889,41 @@ export async function renderReport(root, db, uid, reportOptions = {}) {
   const phraseRows = root.querySelector("#phrase-rows");
   const recipients = root.querySelector("#recipients");
   const attendSummary = root.querySelector("#attend-summary");
+  const attendChip = root.querySelector("#attend-chip");
+  const sentChip = root.querySelector("#sent-chip");
   const picker = root.querySelector("#class-pick");
   const menu = root.querySelector("#class-menu");
   const find = root.querySelector("#class-find");
   const options = root.querySelector("#class-options");
   const reportButton = root.querySelector("#send-report");
-  const previewSummary = root.querySelector("#report-preview-summary");
-  const previewWords = root.querySelector("#report-preview-words");
-  root.querySelector('[data-section="homework"]')?.addEventListener("click", () => {
-    if (typeof openHomework === "function") openHomework();
-  });
+  const stopMobileToggle = bindMobilePreviewToggle(root);
   const setStatus = (kind, text) => {
     status.className = `gc-save-note${kind ? ` is-${kind}` : ""}`;
     status.textContent = text || "";
   };
+  const setAttendChip = (kind, text) => {
+    if (!attendChip) return;
+    attendChip.className = `lr-status is-${kind || "muted"}`;
+    attendChip.textContent = text;
+  };
+  const setSentChip = (kind, text) => {
+    if (!sentChip) return;
+    sentChip.className = `lr-status is-${kind || "muted"}`;
+    sentChip.textContent = text;
+  };
+  const currentSession = () => sessions.find((session) => session.id === currentId) || null;
   const phraseValues = () => [...phraseRows.querySelectorAll(".gc-phrase")].map((row) => ({
     en: row.querySelector("[data-en]").value.trim(),
     ja: row.querySelector("[data-ja]").value.trim(),
   }));
   const paintPreview = () => {
-    const summary = lesson.value.trim();
-    const words = phraseValues().filter((row) => row.en || row.ja);
-    if (summary) {
-      previewSummary.className = "";
-      previewSummary.textContent = summary;
-    } else {
-      previewSummary.className = "gc-report-card-empty";
-      previewSummary.textContent = "レッスン内容を書くと、ここに表示されます。";
-    }
-    const complete = words.filter((row) => row.en && row.ja);
-    if (!complete.length) {
-      previewWords.hidden = true;
-      previewWords.innerHTML = "";
-      return;
-    }
-    previewWords.hidden = false;
-    previewWords.innerHTML = complete
-      .map((row) => `<li><span>${escapeHtml(row.en)}</span><span>${escapeHtml(row.ja)}</span></li>`)
-      .join("");
+    const item = currentSession();
+    paintJournalPreview(root, {
+      summary: lesson.value.trim(),
+      phrases: phraseValues(),
+      classTitle: item?.title || "",
+      whenLabel: item ? sessionWhen(item) : "",
+    });
   };
   const formKey = () => `${lesson.value}\n${phraseValues().map((row) => `${row.en}\t${row.ja}`).join("\n")}`;
   const isDirty = () => !sending && formKey() !== savedKey;
@@ -870,6 +940,21 @@ export async function renderReport(root, db, uid, reportOptions = {}) {
     savedKey = formKey();
     return true;
   };
+  root.querySelector('[data-section="homework"]')?.addEventListener("click", async () => {
+    if (typeof openHomework !== "function") return;
+    if (!(await confirmDiscard("保存していない内容があります。宿題に移動しますか？"))) return;
+    openHomework();
+  });
+  root.querySelector("#lr-editor-back")?.addEventListener("click", async () => {
+    if (typeof onBackToDashboard !== "function") return;
+    if (!(await confirmDiscard("保存していない内容があります。一覧に戻りますか？"))) return;
+    onBackToDashboard();
+  });
+  root.querySelector('[data-section="report"]')?.addEventListener("click", async () => {
+    if (typeof onBackToDashboard !== "function") return;
+    if (!(await confirmDiscard("保存していない内容があります。一覧に戻りますか？"))) return;
+    onBackToDashboard();
+  });
   const onBeforeUnload = (event) => {
     if (!isDirty()) return;
     event.preventDefault();
@@ -888,6 +973,7 @@ export async function renderReport(root, db, uid, reportOptions = {}) {
   root._stopAttendance = () => {
     window.removeEventListener("beforeunload", onBeforeUnload);
     document.removeEventListener("click", onDocumentClick);
+    stopMobileToggle();
     root._confirmLeave = null;
   };
   root.querySelector("[data-return-class]")?.addEventListener("click", () => openWorkspace(peekReturn() || peekClass()));
@@ -962,16 +1048,23 @@ export async function renderReport(root, db, uid, reportOptions = {}) {
   const paintSession = async () => {
     const token = ++loadToken;
     paintLabel();
+    paintPreview();
     picker.disabled = !sessions.length;
+    reportSent = false;
     if (!currentId) {
       attendSummary.textContent = "担当のクラスはまだありません。";
       recipients.textContent = "";
       presentCount = 0;
+      setAttendChip("muted", "クラス未選択");
+      setSentChip("muted", "未送信");
       return;
     }
     if (lab) {
       presentCount = 1;
+      reportSent = false;
       attendSummary.textContent = "プレビュー · 出席 1人";
+      setAttendChip("ok", "出席OK");
+      setSentChip("muted", "プレビュー");
       recipients.innerHTML = `
         <p class="gc-kicker">レポートの送付先</p>
         <ul><li>プレビュー生徒 · 保護者 プレビュー保護者</li></ul>
@@ -979,24 +1072,47 @@ export async function renderReport(root, db, uid, reportOptions = {}) {
       return;
     }
     attendSummary.textContent = "出席を確認しています。";
+    setAttendChip("muted", "出席を確認中");
+    setSentChip("muted", "送信状況を確認中");
     let booked = [];
     let saved;
     try {
-      booked = await bookedStudents(currentId, uid);
-      saved = await getDocs(query(collection(db, "attendance"), where(documentId(), "in", [currentId])));
+      const reportPromise = teacherReportDocs
+        ? Promise.resolve(teacherReportDocs)
+        : getDocs(query(collection(db, "classReports"), where("teacherId", "==", uid)))
+          .then((snap) => {
+            teacherReportDocs = snap.docs.map((item) => item.data());
+            return teacherReportDocs;
+          })
+          .catch(() => {
+            teacherReportDocs = [];
+            return teacherReportDocs;
+          });
+      [booked, saved, teacherReportDocs] = await Promise.all([
+        bookedStudents(currentId, uid),
+        getDocs(query(collection(db, "attendance"), where(documentId(), "in", [currentId]))),
+        reportPromise,
+      ]);
     } catch (error) {
       if (token !== loadToken) return;
       presentCount = 0;
       attendSummary.textContent = "出席を確認できませんでした。";
+      setAttendChip("warn", "出席確認エラー");
+      setSentChip("muted", "未確認");
       setStatus("error", error.message);
       return;
     }
     if (token !== loadToken) return;
+    reportSent = Boolean(teacherReportDocs?.some((item) => item.classId === currentId));
+    setSentChip(reportSent ? "sent" : "muted", reportSent ? "送信済み" : "未送信");
     const presentIds = saved.empty ? null : (saved.docs[0].data().presentIds || []);
     presentCount = presentIds ? presentIds.length : 0;
     attendSummary.textContent = presentIds
       ? `予約 ${booked.length}人 · 出席 ${presentIds.length}人`
       : `予約 ${booked.length}人 · 出席未記録`;
+    if (!presentIds) setAttendChip("warn", "出席未記録");
+    else if (!presentIds.length) setAttendChip("warn", "出席0人");
+    else setAttendChip("ok", `出席 ${presentIds.length}人`);
     recipients.replaceChildren();
     const title = document.createElement("p");
     title.className = "gc-kicker";
@@ -1087,7 +1203,7 @@ export async function renderReport(root, db, uid, reportOptions = {}) {
     }
     paintPreview();
     if (lab) {
-      setStatus("ok", "右側が、生徒と保護者に届く見え方です。");
+      setStatus("ok", "右側のアドベンチャージャーナル プレビューを更新しました。");
       savedKey = formKey();
       return;
     }
@@ -1104,17 +1220,28 @@ export async function renderReport(root, db, uid, reportOptions = {}) {
     })) return;
     sending = true;
     reportButton.disabled = true;
+    reportButton.classList.add("lr-busy");
     setStatus("", "送信しています…");
     try {
       await callFunction("publishReport", { classId: currentId, summary: lessonText, phrases: phrases.complete });
       lastReportKey = key;
+      reportSent = true;
+      if (Array.isArray(teacherReportDocs)) {
+        teacherReportDocs = [...teacherReportDocs, { classId: currentId, summary: lessonText, phrases: phrases.complete }];
+      }
+      setSentChip("sent", "送信済み");
       setStatus("ok", "レポートを送りました。");
       savedKey = formKey();
+      if (typeof onSentSuccess === "function") {
+        await onSentSuccess({ classId: currentId });
+        return;
+      }
     } catch (error) {
       setStatus("error", error.message);
     } finally {
       sending = false;
       reportButton.disabled = false;
+      reportButton.classList.remove("lr-busy");
     }
   };
   reportButton.onclick = () => submit();
@@ -1159,18 +1286,38 @@ async function renderInbox(root, db, uid) {
   const rows = snap.docs.map((item) => ({ id: item.id, ...item.data(), time: noteMillis(item.data().createdAt) }))
     .sort((a, b) => b.time - a.time);
 
+  const INBOX_ICONS = {
+    all: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.5h16v11H4z"/><path d="m4 7.5 8 6 8-6"/></svg>',
+    homework: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4.5h9.5A2.5 2.5 0 0 1 18 7v13.5l-3-1.5-3 1.5-3-1.5-3 1.5z"/><path d="M9 9h6M9 12.5h6"/></svg>',
+    report: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5h7.5L18.5 8v11.5a1.5 1.5 0 0 1-1.5 1.5H7a1.5 1.5 0 0 1-1.5-1.5v-14A1.5 1.5 0 0 1 7 4.5z"/><path d="M14.5 4.5V8H18"/><path d="M9 12h6M9 15.5h4"/></svg>',
+    notice: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 7 3 7 3 7H3s3 0 3-7"/><path d="M10 19a2 2 0 0 0 4 0"/></svg>',
+    booking: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M8 3.5v3M16 3.5v3M3.5 9.5h17"/><path d="m9.5 14.5 1.6 1.6 3.4-3.6"/></svg>',
+    alert: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M8 3.5v3M16 3.5v3M3.5 9.5h17"/><path d="m10 13 4 4M14 13l-4 4"/></svg>',
+    check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg>',
+    search: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="m15.2 15.2 4.3 4.3"/></svg>',
+    envelope: `<svg class="gc-inbox-envelope" viewBox="0 0 120 88" aria-hidden="true">
+      <rect x="10" y="18" width="100" height="58" rx="10" fill="#FFF8F1" stroke="#E4D9C8" stroke-width="3"/>
+      <path d="M12 24 60 54 108 24" fill="none" stroke="#E4D9C8" stroke-width="3" stroke-linecap="round"/>
+      <circle cx="88" cy="48" r="14" fill="var(--hub-red, #C93632)"/>
+      <path d="M88 40.5 90.4 45.8 96.2 46.5 91.8 50.4 93.1 56 88 53.1 82.9 56 84.2 50.4 79.8 46.5 85.6 45.8Z" fill="#F6E27A"/>
+    </svg>`,
+  };
+
   const typeMeta = (type) => {
     const key = String(type || "note");
     if (key === "homework") {
-      return { key: "homework", label: "宿題", tone: "peach", cta: "宿題をひらく", action: "my-homework", icon: "book" };
+      return { key: "homework", label: "宿題", cardLabel: "宿題クエスト", tone: "homework", cta: "宿題をはじめる", action: "my-homework", icon: "homework" };
     }
     if (key === "report") {
-      return { key: "report", label: "レポート", tone: "lavender", cta: "レポートを見る", action: "my-homework", icon: "sparkle" };
+      return { key: "report", label: "レポート", cardLabel: "レッスンレポート", tone: "report", cta: "レポートを読む", action: "my-homework", icon: "report" };
     }
     if (key === "booking") {
-      return { key: "booking", label: "お知らせ", tone: "mint", cta: "予約をみる", action: "book", icon: "calendar" };
+      return { key: "booking", label: "レッスン予約", cardLabel: "予約したレッスン", tone: "booking", cta: "予約を見る", action: "book", icon: "booking" };
     }
-    return { key: "note", label: "お知らせ", tone: "mint", cta: "くわしく見る", action: "", icon: "star" };
+    if (key === "alert" || key === "important" || key === "cancel" || key === "cancelled") {
+      return { key: "alert", label: "レッスン変更", cardLabel: "レッスン変更", tone: "alert", cta: "", action: "", icon: "alert" };
+    }
+    return { key: "note", label: "お知らせ", cardLabel: "お知らせ", tone: "notice", cta: "", action: "", icon: "notice" };
   };
 
   const counts = {
@@ -1181,27 +1328,61 @@ async function renderInbox(root, db, uid) {
     notice: rows.filter((row) => row.type !== "homework" && row.type !== "report").length,
   };
 
+  const countEm = (key, value) => {
+    if (key !== "all" && !value) return `<em data-count="${key}" hidden>0</em>`;
+    return `<em data-count="${key}">${value}</em>`;
+  };
+
   root.innerHTML = `
     <div class="gc-inbox" id="gc-inbox">
       <header class="gc-inbox-hero">
         <div class="gc-inbox-hero-copy">
-          <h2>受信箱</h2>
-          <p>しゅくだいや レッスンの おしらせを チェックしよう！</p>
+          <div class="gc-inbox-hero-title">
+            <h2>受信箱</h2>
+            <span class="gc-inbox-unread-pill" data-inbox-unread-copy ${counts.unread ? "" : "hidden"}>未読 ${counts.unread}件</span>
+          </div>
+          <p>先生からのおてがみや、お知らせをチェックしよう！</p>
         </div>
-        <img class="gc-inbox-mascot" src="images/fukurou.svg" alt="" width="64" height="70" decoding="async">
+        <div class="gc-inbox-hero-art" aria-hidden="true">${INBOX_ICONS.envelope}</div>
       </header>
 
-      <div class="gc-inbox-filters" role="tablist" aria-label="フィルタ">
-        <button type="button" class="gc-inbox-filter is-active" data-inbox-filter="all" aria-selected="true">すべて <em>${counts.all}</em></button>
-        <button type="button" class="gc-inbox-filter" data-inbox-filter="homework" aria-selected="false">宿題 <em>${counts.homework}</em></button>
-        <button type="button" class="gc-inbox-filter" data-inbox-filter="report" aria-selected="false">レポート <em>${counts.report}</em></button>
-        <button type="button" class="gc-inbox-filter" data-inbox-filter="notice" aria-selected="false">お知らせ <em>${counts.notice}</em></button>
-        <button type="button" class="gc-inbox-filter" data-inbox-filter="unread" aria-selected="false">未読 <em>${counts.unread}</em></button>
-      </div>
+      <div class="gc-inbox-shell">
+        <div class="gc-inbox-shell-bar">
+          <div class="gc-inbox-filters" role="tablist" aria-label="カテゴリ">
+            <button type="button" class="gc-inbox-filter is-active" data-inbox-filter="all" aria-selected="true">
+              <span aria-hidden="true">${INBOX_ICONS.all}</span><span>すべて</span> ${countEm("all", counts.all)}
+            </button>
+            <button type="button" class="gc-inbox-filter" data-inbox-filter="homework" aria-selected="false">
+              <span aria-hidden="true">${INBOX_ICONS.homework}</span><span>宿題</span> ${countEm("homework", counts.homework)}
+            </button>
+            <button type="button" class="gc-inbox-filter" data-inbox-filter="report" aria-selected="false">
+              <span aria-hidden="true">${INBOX_ICONS.report}</span><span>レポート</span> ${countEm("report", counts.report)}
+            </button>
+            <button type="button" class="gc-inbox-filter" data-inbox-filter="notice" aria-selected="false">
+              <span aria-hidden="true">${INBOX_ICONS.notice}</span><span>お知らせ</span> ${countEm("notice", counts.notice)}
+            </button>
+          </div>
+          <button type="button" class="gc-inbox-mark-all" data-inbox-mark-all ${counts.unread ? "" : "hidden"}>
+            ${INBOX_ICONS.check}<span>すべて既読にする</span>
+          </button>
+        </div>
 
-      <div class="gc-inbox-stage" id="gc-inbox-stage">
-        <div class="gc-inbox-list" id="gc-inbox-list" role="list"></div>
-        <aside class="gc-inbox-detail" id="gc-inbox-detail" aria-live="polite"></aside>
+        <div class="gc-inbox-stage" id="gc-inbox-stage">
+          <section class="gc-inbox-list-panel">
+            <label class="gc-inbox-search">
+              <span aria-hidden="true">${INBOX_ICONS.search}</span>
+              <input type="search" id="gc-inbox-search" placeholder="お知らせを検索" autocomplete="off">
+            </label>
+            <div class="gc-inbox-toolbar">
+              <button type="button" class="gc-inbox-unread-toggle" data-inbox-unread-only aria-pressed="false">
+                未読のみ表示 <em data-count="unread">${counts.unread}</em>
+              </button>
+            </div>
+            <div class="gc-inbox-list" id="gc-inbox-list" role="list"></div>
+            <p class="gc-inbox-list-foot" data-inbox-list-foot></p>
+          </section>
+          <aside class="gc-inbox-detail" id="gc-inbox-detail" aria-live="polite"></aside>
+        </div>
       </div>
     </div>`;
 
@@ -1209,18 +1390,29 @@ async function renderInbox(root, db, uid) {
   const listHost = root.querySelector("#gc-inbox-list");
   const detailHost = root.querySelector("#gc-inbox-detail");
   const filterButtons = [...root.querySelectorAll("[data-inbox-filter]")];
+  const unreadToggle = root.querySelector("[data-inbox-unread-only]");
+  const searchInput = root.querySelector("#gc-inbox-search");
+  const markAllBtn = root.querySelector("[data-inbox-mark-all]");
+  const unreadCopy = root.querySelector("[data-inbox-unread-copy]");
+  const listFoot = root.querySelector("[data-inbox-list-foot]");
   let filter = "all";
-  let selectedId = rows.find((row) => row.read !== true)?.id || rows[0]?.id || "";
+  let unreadOnly = false;
+  let queryText = "";
+  let selectedId = "";
   let detailOpen = false;
 
-  const iconSvg = (name) => LEARN_ICON[name] || LEARN_ICON.star;
   const isMobileInbox = () => window.matchMedia("(max-width: 900px)").matches;
 
   const filteredRows = () => rows.filter((row) => {
-    if (filter === "unread") return row.read !== true;
-    if (filter === "homework") return row.type === "homework";
-    if (filter === "report") return row.type === "report";
-    if (filter === "notice") return row.type !== "homework" && row.type !== "report";
+    if (filter === "homework" && row.type !== "homework") return false;
+    if (filter === "report" && row.type !== "report") return false;
+    if (filter === "notice" && (row.type === "homework" || row.type === "report")) return false;
+    // Keep the opened message visible under 未読のみ until the student leaves it.
+    if (unreadOnly && row.read === true && row.id !== selectedId) return false;
+    if (queryText) {
+      const hay = `${row.title || ""} ${row.body || ""}`.toLowerCase();
+      if (!hay.includes(queryText)) return false;
+    }
     return true;
   });
 
@@ -1240,31 +1432,81 @@ async function renderInbox(root, db, uid) {
   };
 
   const refreshCounts = () => {
+    counts.all = rows.length;
     counts.unread = rows.filter((row) => row.read !== true).length;
-    const unreadFilter = root.querySelector('[data-inbox-filter="unread"] em');
-    if (unreadFilter) unreadFilter.textContent = String(counts.unread);
+    counts.homework = rows.filter((row) => row.type === "homework").length;
+    counts.report = rows.filter((row) => row.type === "report").length;
+    counts.notice = rows.filter((row) => row.type !== "homework" && row.type !== "report").length;
+    root.querySelectorAll("[data-count]").forEach((node) => {
+      const key = node.dataset.count;
+      if (!(key && key in counts)) return;
+      const value = counts[key];
+      node.textContent = String(value);
+      if (key !== "all" && key !== "unread") node.hidden = value < 1;
+    });
+    if (unreadCopy) {
+      unreadCopy.hidden = counts.unread < 1;
+      unreadCopy.textContent = `未読 ${counts.unread}件`;
+    }
+    if (markAllBtn) markAllBtn.hidden = counts.unread < 1;
   };
 
   const markRead = (row) => {
     if (!row || row.read === true) return false;
     row.read = true;
     callFunction("markInboxRead", { itemId: row.id }).catch(() => {});
+    rememberNoteKeys(uid, [`in-${row.id}`]);
     refreshCounts();
     return true;
   };
 
-  const detailContentHtml = (row, meta) => {
+  const markAllRead = () => {
+    const unread = rows.filter((row) => row.read !== true);
+    if (!unread.length) return;
+    unread.forEach((row) => {
+      row.read = true;
+      callFunction("markInboxRead", { itemId: row.id }).catch(() => {});
+    });
+    rememberNoteKeys(uid, unread.map((row) => `in-${row.id}`));
+    refreshCounts();
+    renderList({ keepScroll: true });
+  };
+
+  const emptyCopy = () => {
+    if (queryText) return { title: "該当するお知らせがありません", body: "検索キーワードを変えてみてね。" };
+    if (unreadOnly) return { title: "すべてのお知らせを確認したよ！", body: "未読のお知らせはありません。" };
+    if (filter === "homework") return { title: "新しい宿題のお知らせはまだないよ。", body: "宿題が届いたらここに表示されるよ。" };
+    if (filter === "report") return { title: "新しいレポートのお知らせはまだないよ。", body: "先生のレポートが届いたらここに表示されるよ。" };
+    if (filter === "notice") return { title: "新しいお知らせはまだないよ。", body: "レッスンのお知らせが届いたらここに表示されるよ。" };
+    return { title: "新しいおてがみはまだないよ！", body: "宿題やレッスンのお知らせがここに届くよ。" };
+  };
+
+  const detailContentHtml = (row) => {
     const body = String(row.body || "").trim();
-    if (meta.key === "homework") {
-      return body
-        ? `<p class="gc-inbox-detail-related">${escapeHtml(body)}</p>`
-        : `<p class="gc-inbox-detail-body is-muted">内容はありません</p>`;
-    }
     if (!body) return `<p class="gc-inbox-detail-body is-muted">内容はありません</p>`;
     return `<div class="gc-inbox-detail-body">${escapeHtml(body)}</div>`;
   };
 
-  const bindDetailActions = () => {
+  const contextCardHtml = (row, meta) => {
+    if (!meta.action) return "";
+    const body = String(row.body || "").trim();
+    const title = String(row.title || "").trim();
+    const activityName = body && body !== title ? body : (body || title);
+    return `
+      <div class="gc-inbox-context">
+        <span class="gc-inbox-context-ico" aria-hidden="true">${INBOX_ICONS[meta.icon] || INBOX_ICONS.notice}</span>
+        <div class="gc-inbox-context-copy">
+          <small>${escapeHtml(meta.cardLabel || meta.label)}</small>
+          ${activityName ? `<strong>${escapeHtml(activityName)}</strong>` : ""}
+        </div>
+        <button type="button" class="gc-inbox-cta" data-inbox-go="${escapeHtml(meta.action)}">
+          <span>${escapeHtml(meta.cta)}</span>
+          <span aria-hidden="true">${LEARN_ICON.arrow}</span>
+        </button>
+      </div>`;
+  };
+
+  const bindDetailActions = (row) => {
     detailHost.querySelector("[data-inbox-go]")?.addEventListener("click", (event) => {
       goAction(event.currentTarget.dataset.inboxGo);
     });
@@ -1272,63 +1514,89 @@ async function renderInbox(root, db, uid) {
       detailOpen = false;
       syncDetailOpen();
     });
+    detailHost.querySelector("[data-inbox-mark-one]")?.addEventListener("click", () => {
+      if (markRead(row)) renderList({ keepScroll: true });
+    });
   };
 
   const renderDetail = (row) => {
     if (!row) {
+      const empty = rows.length
+        ? { title: "お知らせを選んで読もう！", body: "左のリストからメッセージを選んでね。" }
+        : emptyCopy();
       detailHost.innerHTML = `
         <div class="gc-inbox-empty">
-          <img src="images/fukurou.svg" alt="" width="64" height="70" decoding="async">
-          <p>メッセージを 選んでね</p>
+          <span class="gc-inbox-empty-ico" aria-hidden="true">${INBOX_ICONS.envelope}</span>
+          <strong>${escapeHtml(empty.title)}</strong>
+          <p>${escapeHtml(empty.body)}</p>
         </div>`;
       return;
     }
     const meta = typeMeta(row.type);
     const unread = row.read !== true;
+    const sender = String(row.senderName || row.fromName || row.teacherName || "").trim();
     detailHost.innerHTML = `
-      <article class="gc-inbox-detail-card tone-${meta.tone}${unread ? " is-unread" : ""}">
-        <button type="button" class="gc-inbox-back" data-inbox-back>
-          <span aria-hidden="true">←</span> もどる
-        </button>
+      <article class="gc-inbox-detail-card">
+        <button type="button" class="gc-inbox-back" data-inbox-back>← 受信箱に戻る</button>
         <header class="gc-inbox-detail-head">
-          <span class="gc-inbox-detail-ico" aria-hidden="true">${iconSvg(meta.icon)}</span>
-          <div class="gc-inbox-detail-head-copy">
-            <div class="gc-inbox-detail-top">
-              <span class="gc-inbox-badge tone-${meta.tone}">${meta.label}</span>
-              ${unread ? `<span class="gc-inbox-badge is-unread">未読</span>` : `<span class="gc-inbox-badge is-read">既読</span>`}
-              <small>${escapeHtml(noteWhen(row.time))}</small>
-            </div>
-            <h3>${escapeHtml(row.title || "通知")}</h3>
+          <div class="gc-inbox-detail-top">
+            <span class="gc-inbox-detail-kind tone-${meta.tone}">
+              <span class="gc-inbox-detail-kind-ico" aria-hidden="true">${INBOX_ICONS[meta.icon] || INBOX_ICONS.notice}</span>
+              ${escapeHtml(meta.cardLabel || meta.label)}
+            </span>
+            <small>${escapeHtml(noteWhen(row.time))}</small>
           </div>
+          <h3>${escapeHtml(row.title || "通知")}</h3>
+          ${sender ? `<p class="gc-inbox-detail-from">${escapeHtml(sender)}</p>` : ""}
         </header>
-        <div class="gc-inbox-detail-panel">
-          ${detailContentHtml(row, meta)}
-        </div>
-        ${meta.action ? `
-          <button type="button" class="gc-inbox-cta" data-inbox-go="${escapeHtml(meta.action)}">
-            <span>${escapeHtml(meta.cta)}</span>
-            <span aria-hidden="true">${LEARN_ICON.arrow}</span>
-          </button>` : ""}
+        ${detailContentHtml(row)}
+        ${contextCardHtml(row, meta)}
+        ${unread ? `
+          <div class="gc-inbox-detail-actions">
+            <button type="button" class="gc-inbox-mark-one" data-inbox-mark-one>
+              ${INBOX_ICONS.check}<span>既読にする</span>
+            </button>
+          </div>` : ""}
       </article>`;
     detailHost.classList.remove("is-fade");
     void detailHost.offsetWidth;
     detailHost.classList.add("is-fade");
-    bindDetailActions();
+    bindDetailActions(row);
   };
 
   const renderList = ({ keepScroll = false } = {}) => {
     const scrollTop = keepScroll ? listHost.scrollTop : 0;
     const visible = filteredRows();
-    if (!visible.some((row) => row.id === selectedId)) {
-      selectedId = visible[0]?.id || "";
-    }
-    if (!visible.length) {
-      listHost.innerHTML = `<div class="gc-inbox-empty is-list"><p>この条件のメッセージは ないよ</p></div>`;
-      renderDetail(null);
+    if (selectedId && !visible.some((row) => row.id === selectedId)) {
+      selectedId = "";
       detailOpen = false;
+    }
+    if (listFoot) {
+      listFoot.textContent = queryText
+        ? `検索結果：${visible.length}件`
+        : `${visible.length}件のお知らせ`;
+    }
+    unreadToggle?.classList.toggle("is-on", unreadOnly);
+    unreadToggle?.setAttribute("aria-pressed", unreadOnly ? "true" : "false");
+
+    if (!visible.length) {
+      const empty = emptyCopy();
+      listHost.innerHTML = `
+        <div class="gc-inbox-empty is-list">
+          <strong>${escapeHtml(empty.title)}</strong>
+          <p>${escapeHtml(empty.body)}</p>
+          ${queryText ? `<button type="button" class="gc-inbox-reset-search" data-inbox-reset-search>検索をクリア</button>` : ""}
+        </div>`;
+      listHost.querySelector("[data-inbox-reset-search]")?.addEventListener("click", () => {
+        queryText = "";
+        if (searchInput) searchInput.value = "";
+        renderList();
+      });
+      renderDetail(null);
       syncDetailOpen();
       return;
     }
+
     listHost.innerHTML = visible.map((row) => {
       const meta = typeMeta(row.type);
       const unread = row.read !== true;
@@ -1338,16 +1606,15 @@ async function renderInbox(root, db, uid) {
           class="gc-inbox-item tone-${meta.tone}${unread ? " is-unread" : ""}${active ? " is-active" : ""}"
           data-inbox-id="${escapeHtml(row.id)}"
           role="listitem"
-          aria-current="${active ? "true" : "false"}">
+          aria-current="${active ? "true" : "false"}"
+          aria-label="${unread ? "未読、" : ""}${escapeHtml(row.title || "通知")}">
           <span class="gc-inbox-item-accent" aria-hidden="true"></span>
-          <span class="gc-inbox-item-ico" aria-hidden="true">${iconSvg(meta.icon)}</span>
+          <span class="gc-inbox-item-ico" aria-hidden="true">${INBOX_ICONS[meta.icon] || INBOX_ICONS.notice}</span>
           <span class="gc-inbox-item-main">
-            <span class="gc-inbox-item-top">
-              <span class="gc-inbox-badge tone-${meta.tone}">${meta.label}</span>
-              <small>${escapeHtml(noteWhen(row.time))}</small>
-            </span>
+            <span class="gc-inbox-item-kind">${escapeHtml(meta.label)}</span>
             <strong>${escapeHtml(row.title || "通知")}</strong>
             <span class="gc-inbox-item-preview">${escapeHtml(previewText(row))}</span>
+            <span class="gc-inbox-item-time">${escapeHtml(noteWhen(row.time))}</span>
           </span>
           <span class="gc-inbox-item-side">
             ${unread ? `<span class="gc-inbox-dot" aria-label="未読"></span>` : ""}
@@ -1378,15 +1645,45 @@ async function renderInbox(root, db, uid) {
         item.classList.toggle("is-active", active);
         item.setAttribute("aria-selected", active ? "true" : "false");
       });
+      selectedId = "";
       detailOpen = false;
       renderList();
     });
   });
 
+  unreadToggle?.addEventListener("click", () => {
+    unreadOnly = !unreadOnly;
+    selectedId = "";
+    detailOpen = false;
+    renderList();
+  });
+
+  searchInput?.addEventListener("input", () => {
+    queryText = String(searchInput.value || "").trim().toLowerCase();
+    selectedId = "";
+    detailOpen = false;
+    renderList();
+  });
+
+  markAllBtn?.addEventListener("click", markAllRead);
+
   window.matchMedia("(max-width: 900px)").addEventListener("change", () => {
     if (!isMobileInbox()) detailOpen = false;
     syncDetailOpen();
   });
+
+  if (!rows.length) {
+    const shell = root.querySelector(".gc-inbox-shell");
+    if (shell) {
+      shell.innerHTML = `
+        <div class="gc-inbox-empty is-full">
+          <span class="gc-inbox-empty-ico" aria-hidden="true">${INBOX_ICONS.envelope}</span>
+          <strong>新しいおてがみはまだないよ！</strong>
+          <p>宿題やレッスンのお知らせがここに届くよ。</p>
+        </div>`;
+    }
+    return;
+  }
 
   renderList();
 }
@@ -1675,7 +1972,7 @@ function homeworkDetailHtml(row) {
         ${className ? `<span>${LEARN_ICON.sparkle} ${escapeHtml(className)}</span>` : ""}
       </div>
       ${progress}
-      <button type="button" class="gc-wheel-cta" data-hw="${escapeHtml(row.assignmentId)}" data-format="${escapeHtml(row.item.format || "")}" data-replay="${row.state.completed ? "1" : ""}">
+      <button type="button" class="gc-wheel-cta" data-hw="${escapeHtml(row.assignmentId)}" data-format="${escapeHtml(row.item.format || "")}" data-replay="">
         <span>${escapeHtml(action)}</span>
         <span aria-hidden="true">${LEARN_ICON.arrow}</span>
       </button>
@@ -1719,6 +2016,41 @@ function reportDetailHtml(item) {
           : "<p>単語の記録はありません。</p>"}
       </div>
     </div>`;
+}
+
+async function enrichStudentReports(db, reports) {
+  if (!reports.length) return reports;
+  const classIds = [...new Set(reports.map((item) => item.classId).filter(Boolean))];
+  const teacherIds = [...new Set(reports.map((item) => item.teacherId).filter(Boolean))];
+  const classMap = new Map();
+  const teacherMap = new Map();
+  await Promise.all([
+    ...classIds.map(async (classId) => {
+      try {
+        const snap = await getDoc(doc(db, "classes", classId));
+        if (!snap.exists()) return;
+        const data = snap.data() || {};
+        const title = String(data.title || data.name || "").trim();
+        if (title) classMap.set(classId, title);
+        if (data.teacherId && data.teacherName) teacherMap.set(data.teacherId, data.teacherName);
+      } catch { /* ignore */ }
+    }),
+    ...teacherIds.map(async (teacherId) => {
+      if (teacherMap.has(teacherId)) return;
+      try {
+        const snap = await getDoc(doc(db, "users", teacherId));
+        if (!snap.exists()) return;
+        const name = String(snap.data()?.displayName || snap.data()?.name || "").trim();
+        if (name) teacherMap.set(teacherId, name);
+      } catch { /* ignore */ }
+    }),
+  ]);
+  return reports.map((item) => ({
+    ...item,
+    className: item.className || item.classTitle || classMap.get(item.classId) || "",
+    classTitle: item.classTitle || item.className || classMap.get(item.classId) || "",
+    teacherName: item.teacherName || teacherMap.get(item.teacherId) || "",
+  }));
 }
 
 async function enrichHomeworkMeta(db, homework) {
@@ -1833,11 +2165,11 @@ async function renderStudentLearning(root, db, uid) {
       ...item.data(),
       time: noteMillis(item.data().createdAt),
     })));
-    reports = (reportSnap?.docs || []).map((item) => ({
+    reports = await enrichStudentReports(db, (reportSnap?.docs || []).map((item) => ({
       id: item.id,
       ...item.data(),
       time: noteMillis(item.data().createdAt),
-    })).sort((a, b) => b.time - a.time);
+    })).sort((a, b) => b.time - a.time));
     progressMap = await loadHomeworkProgressMap(db, uid, homework);
   } catch (error) {
     console.error("[renderStudentLearning]", error);
@@ -1863,69 +2195,26 @@ async function renderStudentLearning(root, db, uid) {
   root._learnWheelCleanup = null;
 
   const homeworkRows = sortHomeworkRows(enriched);
-  const byAssignment = new Map(homeworkRows.map((row) => [row.assignmentId, row]));
-
-  const defaultHwIndex = (() => {
-    if (learnHubUi.homeworkId) {
-      const found = homeworkRows.findIndex((row) => row.assignmentId === learnHubUi.homeworkId);
-      if (found >= 0) return found;
-    }
-    return 0;
-  })();
-  const defaultReportIndex = (() => {
-    if (learnHubUi.reportId) {
-      const found = reports.findIndex((item) => item.id === learnHubUi.reportId);
-      if (found >= 0) return found;
-    }
-    return 0;
-  })();
   if (!["homework", "reports"].includes(learnHubUi.mode)) learnHubUi.mode = "homework";
 
-  root.innerHTML = `
-    <div class="gc-learn-hub is-wheel">
-      <div class="gc-learn-home" id="learn-home">
-        <div class="gc-wheel-stage">
-          <div class="gc-wheel-atmosphere" aria-hidden="true">
-            <span class="gc-wheel-glow a"></span>
-            <span class="gc-wheel-glow b"></span>
-            <span class="gc-wheel-glow c"></span>
-            <span class="gc-wheel-dot a"></span>
-            <span class="gc-wheel-dot b"></span>
-            <span class="gc-wheel-dot c"></span>
-          </div>
-          <div class="gc-wheel" id="learn-wheel" tabindex="0" aria-roledescription="carousel" aria-label="宿題とレポートのせんたく">
-            <div class="gc-wheel-ring" id="learn-wheel-ring" aria-hidden="true"></div>
-            <div class="gc-wheel-mode" id="learn-wheel-mode" role="tablist" aria-label="表示のきりかえ">
-              <button type="button" class="gc-wheel-mode-btn" role="tab" id="learn-mode-homework" data-mode="homework" aria-selected="true">宿題</button>
-              <button type="button" class="gc-wheel-mode-btn" role="tab" id="learn-mode-reports" data-mode="reports" aria-selected="false">レポート</button>
-            </div>
-            <div class="gc-wheel-bubbles" id="learn-wheel-bubbles"></div>
-            <div class="gc-wheel-navs" id="learn-wheel-navs">
-              <button type="button" class="gc-wheel-nav is-prev" id="learn-wheel-prev" aria-label="前の項目">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 14.5 12 8l6 6.5"/></svg>
-              </button>
-              <button type="button" class="gc-wheel-nav is-next" id="learn-wheel-next" aria-label="次の項目">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5 12 16l6-6.5"/></svg>
-              </button>
-            </div>
-            <div class="gc-wheel-bridge" id="learn-wheel-bridge" aria-hidden="true"></div>
-          </div>
-          <div class="gc-wheel-detail" id="learn-detail" aria-live="polite"></div>
-        </div>
-      </div>
-      <div class="gc-learn-play" id="hw-play" hidden></div>
-    </div>`;
+  const { mountAdventureHub } = await import("./adventure-hub.js?v=20261205-questui2");
 
-  const home = root.querySelector("#learn-home");
-  const playHost = root.querySelector("#hw-play");
-  const wheel = root.querySelector("#learn-wheel");
-  const bubblesHost = root.querySelector("#learn-wheel-bubbles");
-  const detailHost = root.querySelector("#learn-detail");
-  const modeButtons = [...root.querySelectorAll("[data-mode]")];
-  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const hubApi = { startHomework: null };
+  const adventure = mountAdventureHub(root, {
+    uid,
+    homeworkRows,
+    reports,
+    progressMap,
+    learnHubUi,
+    persistUi: () => writeLearnHubUi(uid),
+    getStartHomework: () => hubApi.startHomework,
+    onRefresh: () => renderStudentLearning(root, db, uid),
+  });
 
-  const hubRoot = root.querySelector(".gc-learn-hub");
+  const home = adventure.home;
+  const playHost = adventure.playHost;
   const platformHub = document.getElementById("platform-hub");
+  const hubRoot = root.querySelector(".gc-learn-hub");
 
   const setHomeworkFocus = (on) => {
     hubRoot?.classList.toggle("is-playing", on);
@@ -1934,15 +2223,17 @@ async function renderStudentLearning(root, db, uid) {
   };
 
   const showHome = () => {
-    playHost.hidden = true;
-    playHost.replaceChildren();
-    home.hidden = false;
+    if (playHost) {
+      playHost.hidden = true;
+      playHost.replaceChildren();
+    }
+    if (home) home.hidden = false;
     setHomeworkFocus(false);
   };
 
   const showPlay = () => {
-    home.hidden = true;
-    playHost.hidden = false;
+    if (home) home.hidden = true;
+    if (playHost) playHost.hidden = false;
     setHomeworkFocus(true);
   };
 
@@ -1950,11 +2241,11 @@ async function renderStudentLearning(root, db, uid) {
     renderStudentLearning(root, db, uid);
   };
 
-  const startHomework = async (assignmentId, format, extras = {}) => {
+  hubApi.startHomework = async (assignmentId, format, extras = {}) => {
     unlockHomeworkAudio();
     if (!playHost || !home) return;
     showPlay();
-    playHost.innerHTML = `<p class="gc-learn-loading">よみこみ中…</p>`;
+    playHost.innerHTML = panelLoadingHtml("よみこみ中…");
     const backToList = () => {
       showHome();
       refreshHome();
@@ -1984,420 +2275,6 @@ async function renderStudentLearning(root, db, uid) {
     }
   };
 
-  const wheelState = {
-    mode: learnHubUi.mode,
-    homeworkIndex: Math.min(defaultHwIndex, Math.max(0, homeworkRows.length - 1)),
-    reportIndex: Math.min(defaultReportIndex, Math.max(0, reports.length - 1)),
-    position: 0,
-    metrics: null,
-    dragging: false,
-    dragMoved: false,
-    pointerId: null,
-    dragStartY: 0,
-    dragStartX: 0,
-    dragStartPos: 0,
-    dragTargetIndex: null,
-    suppressClick: false,
-  };
-  wheelState.position = wheelState.mode === "reports" ? wheelState.reportIndex : wheelState.homeworkIndex;
-
-  const ring = root.querySelector("#learn-wheel-ring");
-  const modeHost = root.querySelector("#learn-wheel-mode");
-  const navsHost = root.querySelector("#learn-wheel-navs");
-  const bridge = root.querySelector("#learn-wheel-bridge");
-  const prevBtn = root.querySelector("#learn-wheel-prev");
-  const nextBtn = root.querySelector("#learn-wheel-next");
-
-  const currentItems = () => (wheelState.mode === "reports" ? reports : homeworkRows);
-  const currentIndex = () => Math.round(wheelState.position);
-  const syncIndexFromPosition = () => {
-    const index = Math.max(0, Math.min(Math.max(currentItems().length - 1, 0), currentIndex()));
-    if (wheelState.mode === "reports") wheelState.reportIndex = index;
-    else wheelState.homeworkIndex = index;
-    return index;
-  };
-
-  const computeMetrics = () => {
-    const bounds = wheel.getBoundingClientRect();
-    // Match CSS: stack layout at <=980px.
-    const mobile = window.matchMedia("(max-width: 980px)").matches;
-    const narrow = !mobile && (bounds.width < 360 || window.matchMedia("(max-width: 1200px)").matches);
-    const height = Math.max(bounds.height, mobile ? 220 : (narrow ? 360 : 420));
-    const width = Math.max(bounds.width, mobile ? 220 : 240);
-    const selectedSize = mobile
-      ? Math.min(88, Math.max(72, Math.min(width, height) * 0.22))
-      : narrow
-        ? Math.min(118, Math.max(100, height * 0.16))
-        : Math.min(132, Math.max(118, height * 0.17));
-    const gap = mobile ? 18 : (narrow ? 22 : 28);
-    // Mobile: shallower arc so neighbors stay fully inside the wheel box.
-    const radius = mobile
-      ? Math.min(width * 0.48, Math.max(108, height * 0.62))
-      : Math.min(height * (narrow ? 0.46 : 0.5), Math.max(narrow ? 220 : 280, height * (narrow ? 0.44 : 0.48)));
-    // All bubbles stay selectedSize — space them so neighbors don't overlap.
-    const minChord = selectedSize + gap;
-    const step = Math.max(
-      mobile ? 0.44 : 0.36,
-      2 * Math.asin(Math.min(0.9, minChord / (2 * Math.max(radius, 1)))),
-    );
-    // Keep the selected bubble near the right edge of the wheel column,
-    // so it sits close to the details panel.
-    const selectedX = mobile
-      ? width * 0.5
-      : Math.min(width - selectedSize * 0.55 - 12, width * (narrow ? 0.92 : 0.88));
-    const cx = mobile ? width * 0.5 : selectedX - radius;
-    const cy = mobile ? height * 1.02 : height * 0.5;
-    const maxVisible = Math.max(2, Math.floor((mobile ? 0.85 : 1.2) / step));
-    return {
-      mobile,
-      narrow,
-      width,
-      height,
-      radius,
-      cx,
-      cy,
-      step,
-      selectedSize,
-      gap,
-      maxVisible,
-      selectedX: mobile ? width * 0.5 : selectedX,
-      selectedY: mobile ? height * 0.46 : cy,
-    };
-  };
-
-  const layoutBubbles = ({ animate } = {}) => {
-    if (!wheel || !bubblesHost) return;
-    const metrics = computeMetrics();
-    wheelState.metrics = metrics;
-    const nodes = [...bubblesHost.querySelectorAll(".gc-wheel-bubble")];
-    const pos = wheelState.position;
-    const size = metrics.selectedSize;
-    const fontSize = `${Math.max(0.7, Math.min(0.98, size / 118))}rem`;
-    nodes.forEach((node, i) => {
-      const offset = i - pos;
-      const angle = metrics.mobile
-        ? -Math.PI / 2 + offset * metrics.step
-        : offset * metrics.step;
-      const x = metrics.cx + metrics.radius * Math.cos(angle);
-      const y = metrics.cy + metrics.radius * Math.sin(angle);
-      const dist = Math.abs(offset);
-      const visible = dist <= metrics.maxVisible + 0.55;
-      const opacity = !visible ? 0 : Math.max(0.4, 1 - dist * 0.14);
-      if (!animate || reduceMotion) node.style.transition = "none";
-      else node.style.transition = "";
-      node.style.width = `${size}px`;
-      node.style.height = `${size}px`;
-      node.style.fontSize = fontSize;
-      node.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
-      node.style.opacity = String(opacity);
-      node.style.zIndex = String(Math.round(50 - dist * 10));
-      node.style.pointerEvents = visible ? "auto" : "none";
-      node.classList.toggle("is-active", Math.round(pos) === i);
-      node.setAttribute("aria-current", Math.round(pos) === i ? "true" : "false");
-      node.setAttribute("aria-hidden", visible ? "false" : "true");
-    });
-    if (ring) {
-      const diameter = metrics.radius * 2;
-      ring.style.width = `${diameter}px`;
-      ring.style.height = `${diameter}px`;
-      ring.style.left = `${metrics.cx}px`;
-      ring.style.top = `${metrics.cy}px`;
-      ring.style.transform = "translate(-50%, -50%)";
-    }
-    if (!metrics.mobile) {
-      if (modeHost) {
-        // Sit in the open bowl of the semicircle (near geometric center, still on-screen).
-        const modeX = Math.max(
-          72,
-          Math.min(
-            metrics.selectedX - metrics.selectedSize * 0.95,
-            metrics.cx + metrics.radius * 0.48,
-          ),
-        );
-        modeHost.style.left = `${modeX}px`;
-        modeHost.style.top = `${metrics.cy}px`;
-        modeHost.style.transform = "translate(-50%, -50%)";
-      }
-      if (navsHost) {
-        const navX = metrics.selectedX + metrics.selectedSize * 0.55 + 14;
-        navsHost.style.left = `${navX}px`;
-        navsHost.style.top = `${metrics.selectedY}px`;
-        navsHost.style.right = "auto";
-        navsHost.style.transform = "translateY(-50%)";
-      }
-      if (bridge) {
-        bridge.style.left = `${metrics.selectedX + metrics.selectedSize * 0.48}px`;
-        bridge.style.top = `${metrics.selectedY}px`;
-        bridge.style.width = `${Math.max(48, metrics.width - metrics.selectedX - metrics.selectedSize * 0.48 + 72)}px`;
-      }
-    } else {
-      if (modeHost) {
-        modeHost.style.left = "";
-        modeHost.style.top = "";
-        modeHost.style.transform = "";
-      }
-      if (navsHost) {
-        navsHost.style.left = "";
-        navsHost.style.top = "";
-        navsHost.style.right = "";
-        navsHost.style.transform = "";
-      }
-      if (bridge) {
-        bridge.style.left = "";
-        bridge.style.top = "";
-        bridge.style.width = "";
-      }
-    }
-    updateNavButtons();
-  };
-
-  const updateNavButtons = () => {
-    const items = currentItems();
-    const index = syncIndexFromPosition();
-    if (prevBtn) prevBtn.disabled = !items.length || index <= 0;
-    if (nextBtn) nextBtn.disabled = !items.length || index >= items.length - 1;
-  };
-
-  const bindDetailActions = () => {
-    detailHost.querySelector("[data-hw]")?.addEventListener("click", (event) => {
-      const button = event.currentTarget;
-      startHomework(button.dataset.hw, button.dataset.format || "", {
-        replay: button.dataset.replay === "1",
-      });
-    });
-    detailHost.querySelector("[data-report-open]")?.addEventListener("click", (event) => {
-      const button = event.currentTarget;
-      const id = button.dataset.reportOpen;
-      const detail = detailHost.querySelector(`#report-detail-${CSS.escape(id)}`);
-      if (!detail) return;
-      const open = detail.hidden;
-      detail.hidden = !open;
-      const label = button.querySelector("span");
-      if (label) label.textContent = open ? "とじる" : "レポートを見る";
-      button.setAttribute("aria-expanded", open ? "true" : "false");
-    });
-  };
-
-  const renderDetail = () => {
-    const index = syncIndexFromPosition();
-    if (wheelState.mode === "reports") {
-      const item = reports[index] || null;
-      learnHubUi.reportId = item?.id || "";
-      detailHost.innerHTML = reportDetailHtml(item);
-    } else {
-      const row = homeworkRows[index] || null;
-      learnHubUi.homeworkId = row?.assignmentId || "";
-      detailHost.innerHTML = homeworkDetailHtml(row);
-    }
-    writeLearnHubUi(uid);
-    detailHost.classList.remove("is-swap");
-    void detailHost.offsetWidth;
-    detailHost.classList.add("is-swap");
-    bindDetailActions();
-    updateNavButtons();
-  };
-
-  const renderBubbles = () => {
-    if (wheelState.mode === "reports") {
-      bubblesHost.innerHTML = reports.length
-        ? reports.map((item, index) => reportBubbleHtml(item, index)).join("")
-        : "";
-      wheel.setAttribute("aria-label", "レッスンレポートのせんたく");
-      wheelState.position = Math.min(wheelState.reportIndex, Math.max(0, reports.length - 1));
-    } else {
-      bubblesHost.innerHTML = homeworkRows.length
-        ? homeworkRows.map((row, index) => homeworkBubbleHtml(row, index)).join("")
-        : "";
-      wheel.setAttribute("aria-label", "宿題のせんたく");
-      wheelState.position = Math.min(wheelState.homeworkIndex, Math.max(0, homeworkRows.length - 1));
-    }
-    layoutBubbles({ animate: false });
-    bubblesHost.querySelectorAll(".gc-wheel-bubble").forEach((node) => {
-      node.addEventListener("click", (event) => {
-        if (wheelState.suppressClick) {
-          event.preventDefault();
-          event.stopPropagation();
-          return;
-        }
-        const index = Number(node.dataset.wheelIndex);
-        if (Number.isNaN(index) || index === currentIndex()) return;
-        selectIndex(index);
-      });
-    });
-  };
-
-  const updateModeUi = () => {
-    modeButtons.forEach((button) => {
-      const active = button.dataset.mode === wheelState.mode;
-      button.setAttribute("aria-selected", active ? "true" : "false");
-      button.classList.toggle("is-active", active);
-    });
-    root.querySelector(".gc-wheel-stage")?.classList.toggle("is-reports", wheelState.mode === "reports");
-  };
-
-  const selectIndex = (nextIndex, { silent } = {}) => {
-    const items = currentItems();
-    if (!items.length) {
-      wheelState.position = 0;
-      renderDetail();
-      layoutBubbles({ animate: true });
-      return;
-    }
-    const clamped = Math.max(0, Math.min(items.length - 1, nextIndex));
-    if (clamped === currentIndex() && Math.abs(wheelState.position - clamped) < 0.02 && !silent) {
-      wheelState.position = clamped;
-      layoutBubbles({ animate: true });
-      return;
-    }
-    wheelState.position = clamped;
-    syncIndexFromPosition();
-    layoutBubbles({ animate: true });
-    renderDetail();
-    const active = bubblesHost.querySelector(".gc-wheel-bubble.is-active");
-    if (active && !reduceMotion) {
-      active.classList.remove("is-pop");
-      void active.offsetWidth;
-      active.classList.add("is-pop");
-    }
-  };
-
-  const step = (delta) => {
-    const items = currentItems();
-    if (!items.length) return;
-    const next = currentIndex() + delta;
-    if (next < 0 || next >= items.length) return;
-    selectIndex(next);
-  };
-
-  const snapToNearest = () => {
-    const items = currentItems();
-    if (!items.length) {
-      wheelState.position = 0;
-      layoutBubbles({ animate: true });
-      renderDetail();
-      return;
-    }
-    const clamped = Math.max(0, Math.min(items.length - 1, Math.round(wheelState.position)));
-    selectIndex(clamped, { silent: true });
-  };
-
-  const setMode = (mode) => {
-    if (mode !== "homework" && mode !== "reports") return;
-    if (mode === wheelState.mode) return;
-    syncIndexFromPosition();
-    wheelState.mode = mode;
-    learnHubUi.mode = mode;
-    writeLearnHubUi(uid);
-    updateModeUi();
-    renderBubbles();
-    renderDetail();
-  };
-
-  const bubbleIndexFromEvent = (event) => {
-    const bubble = event.target?.closest?.(".gc-wheel-bubble");
-    if (!bubble) return null;
-    const index = Number(bubble.dataset.wheelIndex);
-    return Number.isNaN(index) ? null : index;
-  };
-
-  const onPointerDown = (event) => {
-    if (event.button != null && event.button !== 0) return;
-    if (event.target.closest(".gc-wheel-mode, .gc-wheel-nav")) return;
-    if (!currentItems().length) return;
-    wheelState.dragging = true;
-    wheelState.dragMoved = false;
-    wheelState.pointerId = event.pointerId;
-    wheelState.dragStartY = event.clientY;
-    wheelState.dragStartX = event.clientX;
-    wheelState.dragStartPos = wheelState.position;
-    wheelState.dragTargetIndex = bubbleIndexFromEvent(event);
-    wheel.classList.add("is-dragging");
-  };
-
-  const onPointerMove = (event) => {
-    if (!wheelState.dragging || event.pointerId !== wheelState.pointerId) return;
-    const metrics = wheelState.metrics || computeMetrics();
-    const dy = event.clientY - wheelState.dragStartY;
-    const dx = event.clientX - wheelState.dragStartX;
-    if (!wheelState.dragMoved && Math.hypot(dx, dy) > 8) {
-      wheelState.dragMoved = true;
-      try { wheel.setPointerCapture(event.pointerId); } catch { /* ignore */ }
-    }
-    if (!wheelState.dragMoved) return;
-    event.preventDefault();
-    const items = currentItems();
-    const max = Math.max(items.length - 1, 0);
-    // Drag up → next items (lower on arc move toward focus); invert prior mapping.
-    const deltaPos = metrics.mobile
-      ? -dx / Math.max(metrics.radius * metrics.step, 1)
-      : -dy / Math.max(metrics.radius * metrics.step, 1);
-    let next = wheelState.dragStartPos + deltaPos;
-    if (next < 0) next = next * 0.25;
-    if (next > max) next = max + (next - max) * 0.25;
-    wheelState.position = next;
-    layoutBubbles({ animate: false });
-  };
-
-  const onPointerUp = (event) => {
-    if (!wheelState.dragging || event.pointerId !== wheelState.pointerId) return;
-    wheelState.dragging = false;
-    wheel.classList.remove("is-dragging");
-    try { wheel.releasePointerCapture(event.pointerId); } catch { /* ignore */ }
-    if (wheelState.dragMoved) {
-      wheelState.suppressClick = true;
-      window.setTimeout(() => { wheelState.suppressClick = false; }, 40);
-      snapToNearest();
-    } else {
-      const index = wheelState.dragTargetIndex ?? bubbleIndexFromEvent(event);
-      if (index != null && index !== currentIndex()) {
-        selectIndex(index);
-      }
-    }
-    wheelState.pointerId = null;
-    wheelState.dragTargetIndex = null;
-  };
-
-  updateModeUi();
-  renderBubbles();
-  renderDetail();
-
-  modeButtons.forEach((button) => {
-    button.addEventListener("click", () => setMode(button.dataset.mode));
-  });
-  prevBtn?.addEventListener("click", () => step(-1));
-  nextBtn?.addEventListener("click", () => step(1));
-
-  wheel?.addEventListener("pointerdown", onPointerDown);
-  wheel?.addEventListener("pointermove", onPointerMove);
-  wheel?.addEventListener("pointerup", onPointerUp);
-  wheel?.addEventListener("pointercancel", onPointerUp);
-
-  wheel?.addEventListener("keydown", (event) => {
-    if (event.key === "ArrowDown" || event.key === "ArrowRight") {
-      event.preventDefault();
-      step(1);
-    } else if (event.key === "ArrowUp" || event.key === "ArrowLeft") {
-      event.preventDefault();
-      step(-1);
-    } else if (event.key === "Enter" || event.key === " ") {
-      const cta = detailHost.querySelector(".gc-wheel-cta");
-      if (cta) {
-        event.preventDefault();
-        cta.click();
-      }
-    }
-  });
-
-  const onResize = () => layoutBubbles({ animate: false });
-  const observer = typeof ResizeObserver === "function"
-    ? new ResizeObserver(() => onResize())
-    : null;
-  observer?.observe(wheel);
-  window.addEventListener("resize", onResize, { passive: true });
-  root._learnWheelCleanup = () => {
-    observer?.disconnect();
-    window.removeEventListener("resize", onResize);
-  };
 }
 
 
@@ -2409,7 +2286,7 @@ export async function renderSchoolPanel(root, action) {
   root._confirmLeave = null;
   document.getElementById("platform-hub")?.classList.remove("is-hw-focus");
   try {
-    const { setHomeworkStudioFocus } = await import("./homework-library.js?v=20261129-bleed11");
+    const { setHomeworkStudioFocus } = await import("./homework-library.js?v=20261205-loadui1");
     setHomeworkStudioFocus(false);
   } catch {
     document.getElementById("platform-hub")?.classList.remove("is-hw-studio-focus", "is-hw-chrome-open");
@@ -2446,9 +2323,21 @@ export async function renderSchoolPanel(root, action) {
     return;
   }
   if (action === "assign-homework") {
-    const { mountHomeworkHub } = await import("./homework-library.js?v=20261129-bleed11");
+    const { mountHomeworkHub } = await import("./homework-library.js?v=20261205-loadui1");
+    const { mountReportHub } = await import("./teacher-report-hub.js?v=20261207-rptclean1");
     const me = await getDoc(doc(db, "users", uid));
     const role = me.data()?.role || "";
+    const openReportHub = (reportOptions = {}) => {
+      root._stopAttendance?.();
+      return mountReportHub(root, {
+        db,
+        uid,
+        role,
+        renderReport,
+        onOpenHomework: () => openHub({ skipResume: true }),
+        ...reportOptions,
+      });
+    };
     const openHub = ({ skipResume = false } = {}) => {
       root._stopAttendance?.();
       return mountHomeworkHub(root, {
@@ -2458,12 +2347,7 @@ export async function renderSchoolPanel(root, action) {
         callFunction,
         initialView: "library",
         skipResume,
-        openReport: () => {
-          root._stopAttendance?.();
-          return renderReport(root, db, uid, {
-            onCreateHomework: () => openHub({ skipResume: true }),
-          });
-        },
+        openReport: () => openReportHub(),
       });
     };
     // Left-nav opens the homework library (reports available via in-page tab).
@@ -3028,7 +2912,7 @@ function renderQuiz(root, { host, uid }) {
     const question = questionsLive[index];
     const status = roomData.status || "lobby";
     if (!roomData.code && status !== "done") {
-      root.innerHTML = `<p class="gc-muted">読み込んでいます。</p>`;
+      root.innerHTML = panelLoadingHtml("よみこみ中…");
       armClock();
       return;
     }
@@ -3210,7 +3094,7 @@ function renderQuiz(root, { host, uid }) {
 
   const watchRoom = () => {
     stop();
-    root.innerHTML = `<p class="gc-muted">読み込んでいます。</p>`;
+    root.innerHTML = panelLoadingHtml("よみこみ中…");
     stopRoom = onSnapshot(doc(db, "quizRooms", roomId), (snap) => {
       const data = snap.data() || {};
       if (data.questionIndex !== roomData.questionIndex) {
@@ -3265,11 +3149,11 @@ function renderQuiz(root, { host, uid }) {
 
 async function playPackHomework(root, assignmentId, uid, extras = {}) {
   const [{ mountHomeworkPlayer }, { gradeAnswer }] = await Promise.all([
-    import("./homework-play.js?v=20261129-bleed11"),
+    import("./homework-play.js?v=20261205-playfix3"),
     import("./homework-engine.js?v=20261113-lesson"),
   ]);
   const db = getFirestore();
-  root.innerHTML = `<p class="gc-muted">読み込んでいます…</p>`;
+  root.innerHTML = panelLoadingHtml("よみこみ中…");
   const [snap, answerPack] = await Promise.all([
     getDoc(doc(db, "homeworkAssignments", assignmentId)),
     callFunction("getHomeworkAnswers", { assignmentId }).catch((error) => {
@@ -3328,6 +3212,8 @@ async function playPackHomework(root, assignmentId, uid, extras = {}) {
         assignmentId,
         stars: Number(payload.stars) || 0,
         reviewUsed: Boolean(payload.reviewUsed),
+        correctCount: Number(payload.correct) || 0,
+        total: Number(payload.total) || 0,
       });
     },
     onClose: () => {

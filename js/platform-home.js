@@ -1,5 +1,6 @@
 import { getAuth } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-auth.js";
 import { getFirestore, collection, doc, documentId, getDoc, getDocs, query, where } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-firestore.js";
+import { panelLoadingHtml } from "./hub-loading.js?v=20261205-loadui1";
 
 function jstParts(date) {
   const parts = new Intl.DateTimeFormat("en-US", {
@@ -169,10 +170,17 @@ const ICONS = {
 
 export async function renderHome(dash, role, displayName) {
   if (role === "admin" || role === "owner") {
-    const { renderTeacherHome } = await import("./teacher-home.js?v=20261128-shellfix");
+    document.getElementById("hub-menu")?.classList.remove("is-student-dash");
+    const { renderTeacherHome } = await import("./teacher-home.js?v=20261204-tname");
     await renderTeacherHome(dash, role, displayName);
     return;
   }
+  if (role === "student" || role === "user") {
+    const { renderStudentHome } = await import("./student-home.js?v=20261204-noorange");
+    await renderStudentHome(dash, displayName);
+    return;
+  }
+  document.getElementById("hub-menu")?.classList.remove("is-student-dash");
   const staff = role === "admin" || role === "owner";
   const lead = document.getElementById("hub-lead");
   const hubDate = document.getElementById("hub-date");
@@ -185,10 +193,7 @@ export async function renderHome(dash, role, displayName) {
   if (lead) lead.textContent = staff ? "今日のクラスと学習状況を確認しましょう。" : "今日の予定を確認しましょう。";
   dash.replaceChildren();
   dash.className = "gc-dash gc-home";
-  const loading = document.createElement("p");
-  loading.className = "gc-muted";
-  loading.textContent = "読み込んでいます…";
-  dash.appendChild(loading);
+  dash.innerHTML = panelLoadingHtml("よみこみ中…");
   try {
     const db = getFirestore();
     const uid = getAuth().currentUser?.uid;
@@ -247,9 +252,14 @@ export async function renderHome(dash, role, displayName) {
     head.append(title, more);
     schedule.appendChild(head);
     if (!classes.length) {
-      const empty = document.createElement("p");
-      empty.className = "gc-muted";
-      empty.textContent = "今日はクラスの予定がありません。";
+      const empty = document.createElement("div");
+      empty.className = "gc-home-empty";
+      empty.innerHTML = `
+        <img class="gc-home-empty-mascot" src="images/fukurou.svg" alt="" aria-hidden="true">
+        <div class="gc-home-empty-copy">
+          <strong>きょうのレッスンはおやすみ！</strong>
+          <p>つぎのレッスンも楽しみにしていてね。</p>
+        </div>`;
       schedule.appendChild(empty);
     } else {
       const list = document.createElement("div");

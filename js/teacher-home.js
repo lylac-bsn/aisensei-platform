@@ -127,12 +127,32 @@ export async function renderTeacherHome(dash, role, displayName) {
       });
     } else {
       const db = getFirestore();
+      // Owner home still scopes "mine" to the signed-in teacher for personal tasks,
+      // while Report Hub / owner calendar stay school-wide. Admins only load own classes.
       const classQuery = role === "owner"
         ? query(collection(db, "classes"), where("status", "==", "open"))
         : query(collection(db, "classes"), where("teacherId", "==", uid));
       const snap = await getDocs(classQuery);
       classes = snap.docs.map(mapClass).filter((item) => item.status !== "cancelled");
-      if (role === "owner") classes = classes.filter((item) => item.teacherId === uid || item.status === "open");
+      if (role === "owner") {
+        classes = classes.filter((item) => item.teacherId === uid || item.status === "open");
+      } else {
+        classes = classes.filter((item) => item.teacherId === uid);
+      }
+      const teacherIds = [...new Set(classes.map((item) => item.teacherId).filter(Boolean))];
+      const profileNames = new Map();
+      await Promise.all(teacherIds.map(async (id) => {
+        try {
+          const user = await getDoc(doc(db, "users", id));
+          const data = user.data() || {};
+          profileNames.set(id, data.displayName || data.email || "");
+        } catch { /* keep class.teacherName */ }
+      }));
+      classes = classes.map((item) => ({
+        ...item,
+        teacherName: String(profileNames.get(item.teacherId) || item.teacherName || "").trim()
+          || (item.teacherId ? "先生" : ""),
+      }));
       const mine = role === "owner" ? classes.filter((item) => item.teacherId === uid) : classes;
       const started = mine.filter((item) => item.startsAt && item.startsAt.getTime() <= now && item.status === "open");
       try {
@@ -221,7 +241,7 @@ function classRowHtml(item, now, tasks) {
       <span class="td-class-time">${escapeHtml(when)}</span>
       <span class="td-class-copy">
         <strong>${escapeHtml(item.title)}</strong>
-        <small>${escapeHtml(GAME_LABEL[item.game] || item.game || "ゲーム")} · ${escapeHtml(LEVEL_LABEL[item.difficulty] || item.difficulty || "")} · ${escapeHtml(seatLabel(item))}人${item.teacherName ? ` · ${escapeHtml(item.teacherName)}` : ""}</small>
+        <small>${escapeHtml(GAME_LABEL[item.game] || item.game || "ゲーム")} · ${escapeHtml(LEVEL_LABEL[item.difficulty] || item.difficulty || "")} · ${escapeHtml(seatLabel(item))}人 · ${escapeHtml(item.teacherName || "先生")}</small>
       </span>
       <span class="td-pill is-${phase}">${phaseLabel(phase)}</span>
       <span class="td-class-go">${action}</span>

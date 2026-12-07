@@ -6,7 +6,7 @@ import {
   gradeAnswer,
   toPublic,
 } from "./homework-engine.js?v=20261113-lesson-english";
-import { mountHomeworkPlayer } from "./homework-play.js?v=20261129-bleed11";
+import { mountHomeworkPlayer } from "./homework-play.js?v=20261205-playfix3";
 import { playPrompt, stopPrompt, unlockHomeworkAudio } from "./homework-audio.js?v=20261128-nofeedback";
 import {
   disconnectHomeworkVoiceSessions,
@@ -56,41 +56,99 @@ function confirmTranslations(rows) {
       <p class="hw-translate-note" data-translate-note hidden>すべての行に日本語を入れてください。</p>
       <div class="gc-confirm-actions">
         <button type="submit" class="gc-confirm-cancel" value="cancel">やめる</button>
-        <button type="submit" class="gc-confirm-ok" value="ok">この意味で問題をつくる</button>
+        <button type="submit" class="gc-confirm-ok" value="ok">
+          <span class="hw-translate-ok-label">この意味で問題をつくる</span>
+          <span class="hw-translate-ok-busy" hidden>
+            <span class="hw-translate-spinner" aria-hidden="true"></span>
+            <span>問題をつくっています…</span>
+          </span>
+        </button>
+      </div>
+      <div class="hw-translate-loading" data-translate-loading hidden>
+        <span class="hw-translate-spinner is-lg" aria-hidden="true"></span>
+        <strong>問題をつくっています…</strong>
+        <p>少々お待ちください。</p>
       </div>
     </form>`;
+  const form = dialog.querySelector("form");
   const ok = dialog.querySelector(".gc-confirm-ok");
+  const cancel = dialog.querySelector(".gc-confirm-cancel");
   const note = dialog.querySelector("[data-translate-note]");
+  const loading = dialog.querySelector("[data-translate-loading]");
+  const okLabel = dialog.querySelector(".hw-translate-ok-label");
+  const okBusy = dialog.querySelector(".hw-translate-ok-busy");
   const refresh = () => {
+    if (dialog.classList.contains("is-loading")) return;
     const ready = [...dialog.querySelectorAll("[data-ja]")].every((input) => hasLessonKana(input.value));
     ok.disabled = !ready;
     if (note) note.hidden = ready;
   };
+  const setLoading = (busy) => {
+    dialog.classList.toggle("is-loading", busy);
+    dialog.setAttribute("aria-busy", busy ? "true" : "false");
+    if (loading) loading.hidden = !busy;
+    if (okLabel) okLabel.hidden = busy;
+    if (okBusy) okBusy.hidden = !busy;
+    ok.disabled = busy || ok.disabled;
+    if (cancel) cancel.disabled = busy;
+    dialog.querySelectorAll("[data-ja]").forEach((input) => {
+      input.readOnly = busy;
+    });
+  };
   dialog.addEventListener("input", refresh);
-  let picked = null;
-  dialog.querySelector("form").addEventListener("submit", (event) => {
-    if (event.submitter?.value !== "ok") return;
-    picked = rows.map((row, index) => ({
-      en: row.en,
-      ja: dialog.querySelector(`[data-ja="${index}"]`)?.value.trim() || "",
-    }));
-  });
   document.body.appendChild(dialog);
   refresh();
   return new Promise((resolve) => {
     let settled = false;
-    const finish = (lines) => {
-      if (settled) return;
-      settled = true;
-      resolve(lines);
+    const removeDialog = () => {
       requestAnimationFrame(() => {
         try { dialog.remove(); } catch { /* ignore */ }
       });
     };
+    const finishCancel = () => {
+      if (settled) return;
+      settled = true;
+      resolve(null);
+      removeDialog();
+    };
+    const finishConfirm = (lines) => {
+      if (settled) return;
+      settled = true;
+      resolve({
+        lines,
+        done: () => {
+          try {
+            if (dialog.open) dialog.close("ok");
+          } catch { /* ignore */ }
+          removeDialog();
+        },
+      });
+    };
+    form.addEventListener("submit", (event) => {
+      if (event.submitter?.value !== "ok") return;
+      event.preventDefault();
+      if (dialog.classList.contains("is-loading")) return;
+      const ready = [...dialog.querySelectorAll("[data-ja]")].every((input) => hasLessonKana(input.value));
+      if (!ready) {
+        refresh();
+        return;
+      }
+      const lines = rows.map((row, index) => ({
+        en: row.en,
+        ja: dialog.querySelector(`[data-ja="${index}"]`)?.value.trim() || "",
+      }));
+      setLoading(true);
+      finishConfirm(lines);
+    });
     dialog.addEventListener("close", () => {
-      finish(dialog.returnValue === "ok" ? picked : null);
+      if (settled) return;
+      finishCancel();
     }, { once: true });
     dialog.addEventListener("cancel", (event) => {
+      if (dialog.classList.contains("is-loading")) {
+        event.preventDefault();
+        return;
+      }
       event.preventDefault();
       dialog.close("cancel");
     });
@@ -98,13 +156,225 @@ function confirmTranslations(rows) {
       if (typeof dialog.showModal === "function") dialog.showModal();
       else dialog.setAttribute("open", "");
     } catch {
-      finish(null);
+      finishCancel();
     }
     dialog.querySelector("[data-ja]")?.focus();
   });
 }
 
 const WEEKDAY_JA = { Sun: "日", Mon: "月", Tue: "火", Wed: "水", Thu: "木", Fri: "金", Sat: "土" };
+const DUE_WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
+const DUE_CAL_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 3.5v3M16 3.5v3M3.5 9.5h17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M8 13h.01M12 13h.01M16 13h.01M8 16.5h.01M12 16.5h.01" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>`;
+
+function parseIsoDate(value) {
+  const match = String(value || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return null;
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function toIsoDate(date) {
+  if (!(date instanceof Date) || Number.isNaN(date.getTime())) return "";
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function formatDueLabel(value) {
+  const date = parseIsoDate(value);
+  if (!date) return "期日を選ぶ";
+  const weekday = DUE_WEEKDAYS[date.getDay()] || "";
+  return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日（${weekday}）`;
+}
+
+export function bindLearnyDatePicker(input, { placeholder = "期日を選ぶ" } = {}) {
+  if (!input || input.dataset.learnyPicker === "1") return null;
+  input.dataset.learnyPicker = "1";
+  input.classList.add("hw-due-native");
+  input.setAttribute("tabindex", "-1");
+  input.setAttribute("aria-hidden", "true");
+
+  const wrap = document.createElement("div");
+  wrap.className = "hw-due-picker";
+  input.parentNode?.insertBefore(wrap, input);
+  wrap.appendChild(input);
+
+  const trigger = document.createElement("button");
+  trigger.type = "button";
+  trigger.className = "hw-due-trigger";
+  trigger.setAttribute("aria-haspopup", "dialog");
+  trigger.setAttribute("aria-expanded", "false");
+  trigger.innerHTML = `
+    <span class="hw-due-trigger-ico" aria-hidden="true">${DUE_CAL_ICON}</span>
+    <span class="hw-due-trigger-label" data-due-label>${escapeHtml(placeholder)}</span>
+    <span class="hw-due-trigger-caret" aria-hidden="true"></span>`;
+  wrap.appendChild(trigger);
+
+  const popover = document.createElement("div");
+  popover.className = "hw-due-popover";
+  popover.hidden = true;
+  popover.setAttribute("role", "dialog");
+  popover.setAttribute("aria-label", "提出期日を選ぶ");
+  wrap.appendChild(popover);
+
+  const label = trigger.querySelector("[data-due-label]");
+  let view = parseIsoDate(input.value) || new Date();
+  view = new Date(view.getFullYear(), view.getMonth(), 1);
+
+  const syncLabel = () => {
+    const value = input.value || "";
+    const text = value ? formatDueLabel(value) : placeholder;
+    if (label) label.textContent = text;
+    trigger.classList.toggle("has-value", Boolean(value));
+  };
+
+  const placePopover = () => {
+    const rect = trigger.getBoundingClientRect();
+    const width = Math.min(296, window.innerWidth - 24);
+    let left = rect.left;
+    if (left + width > window.innerWidth - 12) left = Math.max(12, window.innerWidth - width - 12);
+    if (left < 12) left = 12;
+    popover.style.width = `${width}px`;
+    popover.style.left = `${left}px`;
+    popover.style.right = "auto";
+    popover.hidden = false;
+    const height = popover.offsetHeight || 320;
+    const below = rect.bottom + 8;
+    const above = rect.top - height - 8;
+    const fitsBelow = below + height <= window.innerHeight - 12;
+    popover.style.top = `${fitsBelow || above < 12 ? Math.min(below, window.innerHeight - height - 12) : Math.max(12, above)}px`;
+  };
+
+  const close = () => {
+    if (popover.hidden) return;
+    popover.hidden = true;
+    wrap.classList.remove("is-open");
+    trigger.setAttribute("aria-expanded", "false");
+    popover.style.top = "";
+    popover.style.left = "";
+    popover.style.width = "";
+  };
+
+  const setValue = (iso) => {
+    const next = iso || "";
+    if (input.value === next) {
+      syncLabel();
+      return;
+    }
+    input.value = next;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    syncLabel();
+  };
+
+  const paintPopover = () => {
+    const selected = parseIsoDate(input.value);
+    const today = new Date();
+    const todayIso = toIsoDate(today);
+    const year = view.getFullYear();
+    const month = view.getMonth();
+    const firstDow = new Date(year, month, 1).getDay();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const cells = [];
+    for (let i = 0; i < firstDow; i += 1) cells.push(`<span class="hw-due-day is-blank"></span>`);
+    for (let day = 1; day <= daysInMonth; day += 1) {
+      const iso = toIsoDate(new Date(year, month, day));
+      const isSelected = selected && toIsoDate(selected) === iso;
+      const isToday = iso === todayIso;
+      cells.push(`
+        <button type="button" class="hw-due-day${isSelected ? " is-selected" : ""}${isToday ? " is-today" : ""}" data-due-day="${iso}" aria-pressed="${isSelected ? "true" : "false"}">
+          ${day}
+        </button>`);
+    }
+    popover.innerHTML = `
+      <div class="hw-due-popover-head">
+        <button type="button" class="hw-due-nav" data-due-nav="-1" aria-label="前の月">‹</button>
+        <strong>${year}年${month + 1}月</strong>
+        <button type="button" class="hw-due-nav" data-due-nav="1" aria-label="次の月">›</button>
+      </div>
+      <div class="hw-due-weekdays">${DUE_WEEKDAYS.map((day) => `<span>${day}</span>`).join("")}</div>
+      <div class="hw-due-grid">${cells.join("")}</div>
+      <div class="hw-due-popover-foot">
+        <button type="button" class="hw-due-foot-btn" data-due-clear>クリア</button>
+        <button type="button" class="hw-due-foot-btn is-accent" data-due-today>今日</button>
+      </div>`;
+  };
+
+  const open = () => {
+    const selected = parseIsoDate(input.value);
+    view = selected
+      ? new Date(selected.getFullYear(), selected.getMonth(), 1)
+      : new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+    paintPopover();
+    if (!popover.isConnected || popover.parentElement !== document.body) {
+      document.body.appendChild(popover);
+    }
+    wrap.classList.add("is-open");
+    trigger.setAttribute("aria-expanded", "true");
+    placePopover();
+  };
+
+  trigger.addEventListener("click", () => {
+    if (popover.hidden) open();
+    else close();
+  });
+
+  popover.addEventListener("click", (event) => {
+    const nav = event.target.closest("[data-due-nav]");
+    if (nav) {
+      view = new Date(view.getFullYear(), view.getMonth() + Number(nav.dataset.dueNav || 0), 1);
+      paintPopover();
+      placePopover();
+      return;
+    }
+    if (event.target.closest("[data-due-clear]")) {
+      setValue("");
+      close();
+      return;
+    }
+    if (event.target.closest("[data-due-today]")) {
+      setValue(toIsoDate(new Date()));
+      close();
+      return;
+    }
+    const day = event.target.closest("[data-due-day]");
+    if (day?.dataset.dueDay) {
+      setValue(day.dataset.dueDay);
+      close();
+    }
+  });
+
+  document.addEventListener("pointerdown", (event) => {
+    if (wrap.contains(event.target) || popover.contains(event.target)) return;
+    close();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") close();
+  });
+  window.addEventListener("resize", () => {
+    if (!popover.hidden) placePopover();
+  });
+  window.addEventListener("scroll", () => {
+    if (!popover.hidden) placePopover();
+  }, true);
+
+  const descriptor = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+  if (descriptor?.set && descriptor?.get) {
+    Object.defineProperty(input, "value", {
+      configurable: true,
+      enumerable: true,
+      get() { return descriptor.get.call(this); },
+      set(next) {
+        descriptor.set.call(this, next);
+        syncLabel();
+      },
+    });
+  }
+
+  syncLabel();
+  return { sync: syncLabel, close, open };
+}
 
 function asClassDate(value) {
   if (!value) return null;
@@ -460,7 +730,7 @@ export async function mountTeacherHomework(root, options) {
             </div>
             <label class="hw-field hw-assign-due">
               <span class="visually-hidden">期日</span>
-              <input id="hw-due" type="date">
+              <input id="hw-due" type="date" autocomplete="off">
             </label>
             <p class="hw-assign-due-hint">提出期日の設定は任意です</p>
           </section>
@@ -926,19 +1196,23 @@ export async function mountTeacherHomework(root, options) {
       }
       lessonApply.disabled = true;
       setLessonStatus("問題をつくっています…");
-      const result = await options.callFunction("draftLessonHomework", {
-        stage: "questions",
-        lines: confirmed,
-        types,
-      });
-      const questions = result.questions || [];
-      if (!questions.length) throw new Error("問題がつくれませんでした。");
-      adoptBuiltQuestions(questions, result.vocab || [], result.warnings || []);
-      const note = (result.warnings || []).filter(Boolean).join(" ");
-      setLessonStatus("");
-      setStatus("ok", note
-        ? `${questions.length}問作成しました。${note}`
-        : `${questions.length}問作成しました。問題文と答えを確認し、「文の確認完了」を押してください。`);
+      try {
+        const result = await options.callFunction("draftLessonHomework", {
+          stage: "questions",
+          lines: confirmed.lines,
+          types,
+        });
+        const questions = result.questions || [];
+        if (!questions.length) throw new Error("問題がつくれませんでした。");
+        adoptBuiltQuestions(questions, result.vocab || [], result.warnings || []);
+        const note = (result.warnings || []).filter(Boolean).join(" ");
+        setLessonStatus("");
+        setStatus("ok", note
+          ? `${questions.length}問作成しました。${note}`
+          : `${questions.length}問作成しました。問題文と答えを確認し、「文の確認完了」を押してください。`);
+      } finally {
+        confirmed.done?.();
+      }
     } catch (error) {
       console.error("[homework-studio] lesson draft failed", error);
       setLessonStatus(error?.message || "問題を作れませんでした。もう一度お試しください。");
@@ -965,9 +1239,9 @@ export async function mountTeacherHomework(root, options) {
     }
     state.dirty = false;
     options.openLibrary?.({
-      tab: "mine",
+      tab: "draft",
       notice: state.questions.length
-        ? "下書きをマイライブラリに保存しました（非公開・未配信）"
+        ? "下書きを保存しました（非公開・未配信）"
         : "",
     });
   });
@@ -3210,10 +3484,8 @@ export async function mountTeacherHomework(root, options) {
       }
       state.dirty = false;
       if (mode === "draft") {
-        const published = studio.querySelector("#hw-published");
-        if (published) published.checked = false;
         setDraftHeadStatus("ok", "マイライブラリに下書き保存しました（非公開・未配信）");
-      paintQuestions();
+        paintQuestions();
       } else {
         const count = Number(result.assigneeCount) || 0;
         const sentMessage = sharePublic
@@ -3326,13 +3598,13 @@ export async function mountTeacherHomework(root, options) {
     paintQuestions();
   }
 
+  bindLearnyDatePicker(studio.querySelector("#hw-due"));
   await loadClasses();
   if (options.initialPack) {
     applyEditor(options.initialPack);
-    if (options.initialPack.published === false) {
-      const published = studio.querySelector("#hw-published");
-      if (published) published.checked = false;
-    }
+    // Keep 「他の先生にも公開」 on by default — it applies only when sending, not to drafts.
+    const published = studio.querySelector("#hw-published");
+    if (published) published.checked = true;
     if (Array.isArray(options.initialPack.classIds) && options.initialPack.classIds.length) {
       options.initialPack.classIds.map(String).forEach((id) => pickedClassIds.add(id));
       paintClassPicker();

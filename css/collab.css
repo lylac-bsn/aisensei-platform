@@ -229,7 +229,7 @@ input.cb-join-pin {
   transition: transform 0.15s ease, background 0.15s ease;
 }
 
-.cb-create:hover { background: #E64618; transform: translateY(-1px); }
+.cb-create:hover { background: var(--hub-red, #C93632); transform: translateY(-1px); }
 .cb-create:active { transform: translateY(1px); }
 
 .cb-tabs {

@@ -4,12 +4,13 @@
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-auth.js";
 import { getFirestore, doc, getDoc } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-firestore.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-app.js";
-import { renderPlatformPanel } from "./platform-booking.js?v=20261106-cal";
-import { renderSchoolPanel, renderReport, stopNotificationWatch, watchNotifications } from "./platform-school.js?v=20261129-bleed11";
-import { renderHome } from "./platform-home.js?v=20261128-loading";
+import { renderPlatformPanel } from "./platform-booking.js?v=20261205-loadui1";
+import { renderSchoolPanel, renderReport, stopNotificationWatch, watchNotifications } from "./platform-school.js?v=20261207-rptclean1";
+import { mountReportHub } from "./teacher-report-hub.js?v=20261207-rptclean1";
+import { renderHome } from "./platform-home.js?v=20261205-loadui1";
 import { classIdFromHash, consumeOpenReport, rememberClass, teachLabActive } from "./teacher-context.js?v=20261106-teacher";
 import { preloadHomeworkSfx, setSfxEnabled, sfxEnabled } from "./homework-sfx.js?v=20261031-hw-voicefix";
-import { showHubLoading, hideHubLoading, withHubLoading } from "./hub-loading.js?v=20261129-bleed11";
+import { showHubLoading, hideHubLoading, withHubLoading } from "./hub-loading.js?v=20261205-loadui1";
 
 const firebaseConfig = {
   apiKey: "AIzaSyD4QAYLn2KBxAZ6HZNpzlHS4aNZE9KwAtQ",
@@ -119,6 +120,26 @@ document.addEventListener("click", (event) => {
         queueMicrotask(() => btn.click());
     }
 
+    function paintHubBrand(role) {
+        const value = normalizeRole(role) || 'student';
+        const brandSub = document.querySelector('.gc-brand-sub');
+        if (brandSub) {
+            brandSub.textContent = value === 'owner' || value === 'admin'
+                ? 'Teacher Workspace'
+                : value === 'parent'
+                    ? 'Parent Workspace'
+                    : 'Student Workspace';
+        }
+        const mascotCopy = document.querySelector('.gc-side-foot-copy p');
+        if (mascotCopy) {
+            mascotCopy.textContent = value === 'owner' || value === 'admin'
+                ? '今日も頑張りましょう！'
+                : '今日もいっしょにがんばろう！';
+        }
+        const foot = document.querySelector('.gc-side-foot');
+        if (foot) foot.setAttribute('aria-hidden', 'false');
+    }
+
     function showHub(role, displayName, uid) {
         const value = normalizeRole(role);
         currentHubRole = value || 'student';
@@ -132,6 +153,7 @@ document.addEventListener("click", (event) => {
             platformHub.hidden = false;
             platformHub.dataset.role = value || 'student';
         }
+        paintHubBrand(value);
         if (hubGreeting) {
             hubGreeting.textContent = name ? `おかえりなさい、${name}さん` : 'おかえりなさい';
         }
@@ -272,8 +294,20 @@ document.addEventListener("click", (event) => {
         loginSubmitBtn.classList.toggle('is-loading', loading);
         loginSubmitBtn.disabled = loading;
         loginSubmitBtn.setAttribute('aria-busy', loading ? 'true' : 'false');
-        const label = loginSubmitBtn.querySelector('span');
+        const label = loginSubmitBtn.querySelector('.login-submit-label')
+            || loginSubmitBtn.querySelector('span');
         if (label) label.textContent = loading ? 'ログイン中…' : 'ログイン';
+    }
+
+    const passwordToggle = document.getElementById('login-password-toggle');
+    if (passwordToggle && passwordInput) {
+        passwordToggle.addEventListener('click', () => {
+            const show = passwordInput.type === 'password';
+            passwordInput.type = show ? 'text' : 'password';
+            passwordToggle.setAttribute('aria-pressed', show ? 'true' : 'false');
+            passwordToggle.setAttribute('aria-label', show ? 'パスワードを隠す' : 'パスワードを表示');
+            passwordToggle.title = show ? 'パスワードを隠す' : 'パスワードを表示';
+        });
     }
 
     const homeworkLab = new URLSearchParams(location.search).get('hwlab') === '1'
@@ -315,7 +349,7 @@ document.addEventListener("click", (event) => {
                 /* ignore */
             }
         };
-        const { mountHomeworkHub } = await import('./homework-library.js?v=20261129-bleed11');
+        const { mountHomeworkHub } = await import('./homework-library.js?v=20261205-playfix3');
         const labCall = async (name, data) => {
             if (name === 'saveHomeworkPack') {
                 const id = data.id || `lab${packs.size + 1}`;
@@ -457,9 +491,13 @@ document.addEventListener("click", (event) => {
                         if (panel._confirmLeave && !(await panel._confirmLeave())) return;
                         panel._stopAttendance?.();
                         await withHubLoading(
-                            () => renderReport(panel, null, "lab", {
+                            () => mountReportHub(panel, {
                                 lab: true,
-                                onCreateHomework: () => openHub(),
+                                db,
+                                uid: 'lab',
+                                role: 'owner',
+                                renderReport,
+                                onOpenHomework: () => openHub(),
                             }),
                             'レポートをよみこみ中…',
                         );
@@ -479,31 +517,47 @@ document.addEventListener("click", (event) => {
         const note = document.getElementById('login-error');
         if (note) note.textContent = error && error.message ? error.message : String(error);
     });
+    async function loadSignedInUser(user, { showOverlay = true } = {}) {
+        if (!user) {
+            hideHubLoading();
+            showLogin();
+            return false;
+        }
+        if (showOverlay) showHubLoading('よみこみ中…');
+        try {
+            const userRef = doc(db, "users", user.uid);
+            const snap = await Promise.race([
+                getDoc(userRef),
+                new Promise((_, reject) => {
+                    setTimeout(() => reject(new Error("よみこみがタイムアウトしました。ネット接続を確認して、もう一度お試しください。")), 15000);
+                }),
+            ]);
+
+            if (!snap.exists()) {
+                loginError.textContent = 'アカウントが見つかりません。先生に連絡してください。';
+                await signOut(auth);
+                return false;
+            }
+
+            const userData = snap.data() || {};
+            showHub(userData.role, userData.displayName || '', user.uid);
+            return true;
+        } catch (error) {
+            loginError.textContent = error?.message || 'よみこみに失敗しました。';
+            return false;
+        } finally {
+            setLoginLoading(false);
+            hideHubLoading();
+        }
+    }
+
     onAuthStateChanged(auth, async (user) => {
         if (homeworkLab || teachLabActive()) return;
         if (user) {
-            showHubLoading('よみこみ中…');
-            try {
-                const userRef = doc(db, "users", user.uid);
-                const snap = await getDoc(userRef);
-
-                if (!snap.exists()) {
-                    loginError.textContent = 'アカウントが見つかりません。先生に連絡してください。';
-                    await signOut(auth);
-                    return;
-                }
-
-                const userData = snap.data() || {};
-                showHub(userData.role, userData.displayName || '', user.uid);
-                setLoginLoading(false);
-            } catch (error) {
-                loginError.textContent = error?.message || 'よみこみに失敗しました。';
-                setLoginLoading(false);
-            } finally {
-                hideHubLoading();
-            }
+            await loadSignedInUser(user);
         } else {
             hideHubLoading();
+            setLoginLoading(false);
             showLogin();
         }
     });
@@ -603,7 +657,7 @@ document.addEventListener("click", (event) => {
             if (panel) {
                 panel.hidden = false;
                 await withHubLoading(async () => {
-                    const { renderClassWorkspace } = await import('./platform-workspace.js?v=20261106-teacher5');
+                    const { renderClassWorkspace } = await import('./platform-workspace.js?v=20261204-cw1');
                     await renderClassWorkspace(panel, currentHubRole);
                 }, loadingLabel).catch((error) => {
                     panel.textContent = error.message;
@@ -619,7 +673,16 @@ document.addEventListener("click", (event) => {
                 const reportClass = action === 'assign-homework' ? consumeOpenReport() : '';
                 await withHubLoading(async () => {
                     if (reportClass) {
-                        await renderReport(panel, db, auth.currentUser?.uid || "", { focusClassId: reportClass });
+                        const uid = auth.currentUser?.uid || "";
+                        await mountReportHub(panel, {
+                            db,
+                            uid,
+                            role: currentHubRole === 'owner' ? 'owner' : 'admin',
+                            focusClassId: reportClass,
+                            preferDetail: true,
+                            renderReport,
+                            onOpenHomework: () => renderSchoolPanel(panel, 'assign-homework'),
+                        });
                         return;
                     }
                     await renderSchoolPanel(panel, action);
@@ -650,28 +713,40 @@ document.addEventListener("click", (event) => {
         }
     });
 
-    loginForm.addEventListener('submit', (e) => {
+    loginForm.addEventListener('submit', async (e) => {
         e.preventDefault();
         loginError.textContent = '';
         const email = emailInput.value.trim();
         const password = passwordInput.value;
 
         setLoginLoading(true);
-        signInWithEmailAndPassword(auth, email, password)
-            .catch((error) => {
-                const code = error?.code || "";
-                if (code === "auth/too-many-requests") {
-                    loginError.textContent = "しばらく待ってから、もう一度ログインしてください。";
-                } else if (code === "auth/network-request-failed") {
-                    loginError.textContent = "ネット接続を確認して、もう一度ログインしてください。";
-                } else if (code === "auth/invalid-email") {
-                    loginError.textContent = "メールアドレスの形が正しくありません。";
-                } else if (code === "auth/user-disabled") {
-                    loginError.textContent = "このアカウントは停止されています。先生に連絡してください。";
-                } else {
-                    loginError.textContent = "メールアドレスまたはパスワードが正しくありません。";
-                }
-                setLoginLoading(false);
-            });
+        try {
+            // If Auth already has this session, signIn may resolve without re-firing
+            // onAuthStateChanged — so always finish loading from the submit path too.
+            const existing = auth.currentUser;
+            if (existing && String(existing.email || "").toLowerCase() === email.toLowerCase()) {
+                await loadSignedInUser(existing);
+                return;
+            }
+            const cred = await signInWithEmailAndPassword(auth, email, password);
+            await loadSignedInUser(cred.user);
+        } catch (error) {
+            const code = error?.code || "";
+            if (code === "auth/too-many-requests") {
+                loginError.textContent = "しばらく待ってから、もう一度ログインしてください。";
+            } else if (code === "auth/network-request-failed") {
+                loginError.textContent = "ネット接続を確認して、もう一度ログインしてください。";
+            } else if (code === "auth/invalid-email") {
+                loginError.textContent = "メールアドレスの形が正しくありません。";
+            } else if (code === "auth/user-disabled") {
+                loginError.textContent = "このアカウントは停止されています。先生に連絡してください。";
+            } else if (error?.message && /タイムアウト/.test(error.message)) {
+                loginError.textContent = error.message;
+            } else {
+                loginError.textContent = "メールアドレスまたはパスワードが正しくありません。";
+            }
+            setLoginLoading(false);
+            hideHubLoading();
+        }
     });
 });

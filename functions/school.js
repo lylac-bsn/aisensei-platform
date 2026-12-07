@@ -439,8 +439,10 @@ exports.listSentHomework = onCall({ region: REGION }, async (request) => {
       classTitleMap[classId] = classId;
     }
   }));
+  const publisherFallback = clean(user.displayName || user.email, 40) || "先生";
   const items = rows.map((row) => {
     const classIds = Array.isArray(row.classIds) ? row.classIds.filter(Boolean) : [];
+    const teacherName = clean(row.creatorName, 40) || publisherFallback;
     return {
       id: row.id,
       title: row.title || "きょうのしゅくだい",
@@ -450,6 +452,9 @@ exports.listSentHomework = onCall({ region: REGION }, async (request) => {
       assigneeCount: (row.assigneeIds || []).length,
       classIds,
       classNames: classIds.map((id) => classTitleMap[id] || id),
+      teacherId: clean(row.teacherId, 128) || user.uid,
+      teacherName,
+      creatorName: teacherName,
       sourceTemplateId: row.sourceTemplateId || "",
       createdAt: millisOf(row.createdAt),
       updatedAt: millisOf(row.updatedAt),
@@ -518,20 +523,8 @@ exports.getSentHomeworkDetail = onCall({ region: REGION }, async (request) => {
   const students = assigneeIds.map((studentId) => {
     const progress = progressByStudent.get(studentId) || null;
     const attemptsMap = progress?.attempts || {};
-    const correctCount = Number(progress?.correctCount) || 0;
     const total = Number(progress?.total) || totalQuestions;
-    const percent = Number(progress?.percent) || (total ? Math.round((correctCount / total) * 100) : 0);
     const completed = Boolean(progress?.completed);
-    const started = Boolean(
-      progress?.startedAt
-      || completed
-      || correctCount > 0
-      || Object.keys(attemptsMap).length
-      || (Array.isArray(progress?.doneIds) && progress.doneIds.length)
-    );
-    let status = "not_started";
-    if (completed) status = "completed";
-    else if (started) status = "in_progress";
     const attempts = questions.map((question) => {
       const attempt = attemptsMap[question.id] || null;
       return {
@@ -547,8 +540,35 @@ exports.getSentHomeworkDetail = onCall({ region: REGION }, async (request) => {
         vocabKey: clean(attempt?.vocabKey || question.vocabKey, 80),
       };
     });
+    const answeredCount = attempts.filter((row) => row.tried).length;
+    const correctCount = attempts.filter((row) => row.correct).length;
+    // Progress = share of original questions attempted (retries do not inflate past 100%).
+    const progressPercent = total ? Math.min(100, Math.round((answeredCount / total) * 100)) : 0;
+    // Accuracy = eventually-correct among answered only. Unanswered are excluded.
+    const accuracyPercent = answeredCount
+      ? Math.round((correctCount / answeredCount) * 100)
+      : null;
+    // Legacy `percent` was correct/total and was shown as "accuracy" — keep for old clients
+    // but prefer progressPercent / accuracyPercent in the redesigned UI.
+    const legacyPercent = Number(progress?.percent);
+    const percent = Number.isFinite(legacyPercent)
+      ? legacyPercent
+      : (total ? Math.round((correctCount / total) * 100) : 0);
+    const started = Boolean(
+      progress?.startedAt
+      || completed
+      || answeredCount > 0
+      || Object.keys(attemptsMap).length
+      || (Array.isArray(progress?.doneIds) && progress.doneIds.length)
+    );
+    let status = "not_started";
+    if (completed) status = "completed";
+    else if (started) status = "in_progress";
     const firstCorrectCount = attempts.filter((row) => row.firstCorrect === true).length;
     const firstAttempted = attempts.filter((row) => row.firstCorrect !== null).length;
+    const firstAccuracyPercent = firstAttempted
+      ? Math.round((firstCorrectCount / firstAttempted) * 100)
+      : null;
     return {
       id: studentId,
       name: nameById[studentId] || "生徒",
@@ -556,6 +576,10 @@ exports.getSentHomeworkDetail = onCall({ region: REGION }, async (request) => {
       started,
       completed,
       percent,
+      progressPercent,
+      accuracyPercent,
+      firstAccuracyPercent,
+      answeredCount,
       correctCount,
       total,
       stars: Math.max(0, Math.round(Number(progress?.stars) || 0)),
@@ -573,7 +597,8 @@ exports.getSentHomeworkDetail = onCall({ region: REGION }, async (request) => {
     return (rank[a.status] - rank[b.status]) || String(a.name).localeCompare(String(b.name), "ja");
   });
 
-  const questionStats = questions.map((question) => {
+  // Preserve exact homeworkAssignments.questions order (authoring / delivery order).
+  const questionStats = questions.map((question, index) => {
     let attempted = 0;
     let correct = 0;
     let firstOk = 0;
@@ -592,6 +617,8 @@ exports.getSentHomeworkDetail = onCall({ region: REGION }, async (request) => {
     });
     return {
       id: question.id,
+      index,
+      number: index + 1,
       type: question.type || "",
       prompt: questionPrompt(question),
       vocabKey: clean(question.vocabKey, 80),
@@ -602,29 +629,49 @@ exports.getSentHomeworkDetail = onCall({ region: REGION }, async (request) => {
       struggles,
       misses,
       notStarted: Math.max(0, assigneeIds.length - attempted),
+      // null when nobody answered — UI must show 「未回答」, not 0%.
       correctRate: attempted ? Math.round((correct / attempted) * 100) : null,
       firstCorrectRate: attempted ? Math.round((firstOk / attempted) * 100) : null,
     };
   });
 
+  const assigneeCount = assigneeIds.length;
   const completedCount = students.filter((row) => row.completed).length;
-  const startedCount = students.filter((row) => row.started).length;
-  const avgPercent = students.length
-    ? Math.round(students.reduce((sum, row) => sum + (row.percent || 0), 0) / students.length)
+  const inProgressCount = students.filter((row) => row.status === "in_progress").length;
+  const notStartedCount = students.filter((row) => row.status === "not_started").length;
+  const startedCount = completedCount + inProgressCount;
+  const completionRate = assigneeCount
+    ? Math.round((completedCount / assigneeCount) * 100)
     : 0;
-  const completedWithStars = students.filter((row) => row.completed && Number(row.stars) > 0);
-  const avgStars = completedWithStars.length
-    ? Math.round(completedWithStars.reduce((sum, row) => sum + (row.stars || 0), 0) / completedWithStars.length)
+  const avgProgress = assigneeCount
+    ? Math.round(students.reduce((sum, row) => sum + (row.progressPercent || 0), 0) / assigneeCount)
     : 0;
+  const avgAnswered = assigneeCount
+    ? Math.round((students.reduce((sum, row) => sum + (row.answeredCount || 0), 0) / assigneeCount) * 10) / 10
+    : 0;
+  const accuracyRows = students.filter((row) => row.accuracyPercent != null);
+  const avgAccuracy = accuracyRows.length
+    ? Math.round(accuracyRows.reduce((sum, row) => sum + row.accuracyPercent, 0) / accuracyRows.length)
+    : null;
+  // Keep avgPercent as avg progress for older list cards that still expect this field name.
+  const avgPercent = avgProgress;
+  const completedStudents = students.filter((row) => row.completed);
+  const avgStars = completedStudents.length
+    ? Math.round(completedStudents.reduce((sum, row) => sum + (row.stars || 0), 0) / completedStudents.length)
+    : null;
   const totalStars = students.reduce((sum, row) => sum + (row.stars || 0), 0);
 
-  let teacherName = clean(data.creatorName, 40) || "先生";
+  const GENERIC_TEACHER = /^(先生|teacher|admin|owner|user)$/i;
+  let teacherName = clean(data.creatorName, 40);
+  if (teacherName && GENERIC_TEACHER.test(teacherName)) teacherName = "";
   const teacherId = clean(data.teacherId, 128);
   if (teacherId) {
     try {
       const teacherSnap = await db().collection("users").doc(teacherId).get();
       if (teacherSnap.exists) {
-        teacherName = clean(teacherSnap.data()?.displayName || teacherSnap.data()?.email, 40) || teacherName;
+        const resolved = clean(teacherSnap.data()?.displayName || teacherSnap.data()?.email, 40);
+        if (resolved && !GENERIC_TEACHER.test(resolved)) teacherName = resolved;
+        else if (!teacherName) teacherName = resolved || "";
       }
     } catch {
       /* keep creatorName fallback */
@@ -641,15 +688,22 @@ exports.getSentHomeworkDetail = onCall({ region: REGION }, async (request) => {
       classIds,
       classNames,
       teacherId,
-      teacherName,
+      teacherName: teacherName || "",
+      // No dedicated publishedAt field yet — createdAt is the best historical proxy.
+      publishedAt: millisOf(data.createdAt) || millisOf(data.updatedAt),
       createdAt: millisOf(data.createdAt),
       updatedAt: millisOf(data.updatedAt),
     },
     summary: {
-      assigneeCount: assigneeIds.length,
+      assigneeCount,
       completedCount,
+      inProgressCount,
       startedCount,
-      notStartedCount: Math.max(0, assigneeIds.length - startedCount),
+      notStartedCount,
+      completionRate,
+      avgProgress,
+      avgAnswered,
+      avgAccuracy,
       avgPercent,
       avgStars,
       totalStars,
@@ -1181,8 +1235,17 @@ exports.finishHomework = onCall({ region: REGION }, async (request) => {
   const progressRef = db().collection("homeworkProgress").doc(`${assignmentId}_${user.uid}`);
   const progress = await progressRef.get();
   const data = progress.exists ? progress.data() : {};
-  const total = (assignment.data().questions || []).length || data.total || 0;
-  const correctCount = data.correctCount || 0;
+  const questions = assignment.data().questions || [];
+  const total = questions.length || Number(data.total) || Math.max(0, Math.round(Number(request.data?.total) || 0));
+  const attempts = data.attempts || {};
+  const fromAttempts = questions.filter((question) => attempts[question.id]?.correct).length;
+  const storedCorrect = Math.max(0, Math.round(Number(data.correctCount) || 0));
+  const clientCorrectRaw = Math.round(Number(request.data?.correctCount));
+  const clientCorrect = Number.isFinite(clientCorrectRaw)
+    ? Math.max(0, Math.min(clientCorrectRaw, total || clientCorrectRaw))
+    : 0;
+  // Prefer the best of stored progress, recomputed attempts, and the live session score.
+  const correctCount = Math.max(storedCorrect, fromAttempts, clientCorrect);
   const percent = total ? Math.round((correctCount / total) * 100) : 0;
   const bonus = percent === 100 && !data.perfectBonusGranted ? 20 : 0;
   // Session stars are earned client-side (streak + luck). Cap on write to limit abuse.

@@ -21,6 +21,23 @@ function ensureLoadingEl() {
   return el;
 }
 
+/** Inline panel placeholder matching the hub loading card. */
+export function panelLoadingHtml(message = "よみこみ中…") {
+  const text = String(message || "よみこみ中…");
+  const safe = text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+  return `
+    <div class="gc-panel-loading" role="status" aria-live="polite" aria-busy="true">
+      <div class="gc-loading-card">
+        <span class="gc-loading-spin" aria-hidden="true"></span>
+        <p class="gc-loading-text">${safe}</p>
+      </div>
+    </div>`;
+}
+
 export function showHubLoading(message = "よみこみ中…") {
   const el = ensureLoadingEl();
   if (!el) return;
