@@ -1,6 +1,8 @@
 import { getAuth } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-auth.js";
 import { getFirestore, collection, getDocs, query, where, doc, getDoc } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-firestore.js";
 import { confirmAction } from "./ui-confirm.js?v=20261031-hw-voicefix";
+import { openWorkspace } from "./teacher-context.js?v=20261106-teacher";
+import { panelLoadingHtml } from "./hub-loading.js?v=20261205-loadui1";
 
 const REGION = "https://asia-northeast1-ai-sensei-8849b.cloudfunctions.net";
 
@@ -8,17 +10,29 @@ async function callFunction(name, data) {
   const user = getAuth().currentUser;
   if (!user) throw new Error("ログインが必要です。");
   const token = await user.getIdToken();
-  const response = await fetch(`${REGION}/${name}`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ data }),
-  });
+  let response;
+  try {
+    response = await fetch(`${REGION}/${name}`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ data }),
+    });
+  } catch {
+    throw new Error("ネットワークにつなげませんでした。通信を確認してもう一度ためしてください。");
+  }
   const body = await response.json().catch(() => ({}));
+  const errMsg = body?.error?.message || body?.message || "";
   if (!response.ok) {
-    throw new Error(body?.error?.message || "うまくいきませんでした。");
+    // Prefer the Japanese details message over opaque codes like "INTERNAL".
+    const details = body?.error?.details || body?.error?.status || "";
+    const friendly = errMsg && errMsg !== "INTERNAL" ? errMsg : "";
+    throw new Error(friendly || (typeof details === "string" && details !== "INTERNAL" ? details : "") || "うまくいきませんでした。");
+  }
+  if (errMsg && errMsg !== "INTERNAL") {
+    throw new Error(errMsg);
   }
   return body.result || body;
 }
@@ -33,7 +47,7 @@ function escapeHtml(value) {
 
 export async function renderPlatformPanel(root, action, role) {
   root.hidden = false;
-  root.innerHTML = "<p>よみこみ中…</p>";
+  root.innerHTML = panelLoadingHtml("よみこみ中…");
   const db = getFirestore();
   try {
     if (action === "tickets") {
@@ -47,12 +61,14 @@ export async function renderPlatformPanel(root, action, role) {
       await renderTicketDesk(root, db);
       return;
     }
-    if (action === "publish-class" && role === "admin") {
-      const { renderTeacherCalendar } = await import("./teacher-calendar.js?v=20261106-teacher5");
+    // Individual teachers get an isolated personal calendar. Only the owner
+    // sees the school-wide publish calendar with every teacher's classes.
+    if (action === "publish-class" && role !== "owner") {
+      const { renderTeacherCalendar } = await import("./teacher-calendar.js?v=20261204-pub2");
       await renderTeacherCalendar(root);
       return;
     }
-    if (action === "publish-class") {
+    if (action === "publish-class" && role === "owner") {
       let teacherField = "";
       if (role === "owner") {
         const users = await getDocs(collection(db, "users"));
@@ -111,8 +127,12 @@ export async function renderPlatformPanel(root, action, role) {
             </select></label>
             <label id="class-count-label" hidden>回数 <input id="class-count" type="number" min="2" max="12" value="4"></label>
             <p class="gc-hint gc-span-2" id="class-repeat-hint" hidden>繰り返しは、この1回と同じ時間で回数ぶん作ります。終了日はシリーズの最終日ではなく、この1回の終わりです。</p>
+            <p class="gc-span-2 gc-form-status" id="class-form-status" role="status" hidden></p>
             <div class="gc-span-2 gc-row">
-              <button type="submit" class="gc-primary" id="class-publish">公開する</button>
+              <button type="submit" class="gc-primary" id="class-publish">
+                <span class="gc-btn-label">公開する</span>
+                <span class="gc-btn-spinner" aria-hidden="true"></span>
+              </button>
               <button type="button" class="gc-secondary" id="close-class-form">閉じる</button>
             </div>
           </form>
@@ -157,26 +177,54 @@ export async function renderPlatformPanel(root, action, role) {
         }
         root.querySelector("#class-dialog").showModal();
       };
-      root.querySelector("#close-class-form").onclick = () => root.querySelector("#class-dialog").close();
+      root.querySelector("#close-class-form").onclick = () => {
+        if (root.querySelector("#class-publish")?.disabled) return;
+        root.querySelector("#class-dialog").close();
+      };
       root.querySelector("#class-form").onsubmit = async (event) => {
         event.preventDefault();
-        if (!event.target.reportValidity()) return;
-        const status = root.querySelector("#class-status");
+        const form = event.target;
+        const status = root.querySelector("#class-form-status") || root.querySelector("#class-status");
+        const publishBtn = root.querySelector("#class-publish");
+        const closeBtn = root.querySelector("#close-class-form");
+        const setFormStatus = (message, kind = "error") => {
+          if (!status) return;
+          status.hidden = !message;
+          status.textContent = message || "";
+          status.classList.toggle("is-ok", kind === "ok");
+          status.classList.toggle("is-error", kind === "error");
+          status.classList.toggle("is-busy", kind === "busy");
+        };
+        const setPublishing = (busy) => {
+          if (publishBtn) {
+            publishBtn.disabled = busy;
+            publishBtn.classList.toggle("is-loading", busy);
+            publishBtn.setAttribute("aria-busy", busy ? "true" : "false");
+            const label = publishBtn.querySelector(".gc-btn-label");
+            if (label) label.textContent = busy ? "公開しています…" : "公開する";
+          }
+          if (closeBtn) closeBtn.disabled = busy;
+        };
+        if (publishBtn?.disabled) return;
+        if (!form.reportValidity()) {
+          setFormStatus("入力内容を確認してください。");
+          return;
+        }
         try {
           const teacherId = root.querySelector("#class-teacher")?.value || "";
           const repeat = root.querySelector("#class-repeat").value;
           const { startsAt, endsAt } = publishTimes(root);
           if (!Number.isFinite(startsAt) || !Number.isFinite(endsAt)) {
-            status.hidden = false;
-            status.textContent = "日付と時刻を選んでください。";
+            setFormStatus("日付と時刻を選んでください。");
             return;
           }
           if (endsAt <= startsAt) {
-            status.hidden = false;
-            status.textContent = "終了は開始よりあとにしてください。";
+            setFormStatus("終了は開始よりあとにしてください。");
             return;
           }
-          await callFunction("publishClass", {
+          setPublishing(true);
+          setFormStatus("公開しています…", "busy");
+          const published = await callFunction("publishClass", {
             title: root.querySelector("#class-title").value,
             game: root.querySelector("#class-game").value,
             difficulty: root.querySelector("#class-level").value,
@@ -187,17 +235,30 @@ export async function renderPlatformPanel(root, action, role) {
             count: repeat === "none" ? 1 : Number(root.querySelector("#class-count").value || 4),
             ...(teacherId ? { teacherId } : {}),
           });
-          status.hidden = true;
-          status.textContent = "";
-          event.target.reset();
+          setFormStatus("クラスを公開しました。", "ok");
+          form.reset();
           root.querySelector("#class-all-day").setAttribute("aria-checked", "false");
           syncAllDay();
           syncRepeat();
           root.querySelector("#class-dialog")?.close();
+          const pageStatus = root.querySelector("#class-status");
+          if (pageStatus) {
+            pageStatus.hidden = false;
+            pageStatus.textContent = "クラスを公開しました。";
+            pageStatus.classList.add("is-ok");
+          }
+          const classId = published?.id || published?.ids?.[0] || "";
+          if (classId) {
+            try { sessionStorage.setItem("gc-focus-day", jstKey(new Date(startsAt))); } catch { /* ignore */ }
+            openWorkspace(classId, "overview");
+            return;
+          }
           await paintClasses(root.querySelector("#class-list"), false);
         } catch (error) {
-          status.hidden = false;
-          status.textContent = error.message;
+          console.error("[publishClass]", error);
+          setFormStatus(error?.message || "公開できませんでした。もう一度ためしてください。");
+        } finally {
+          setPublishing(false);
         }
       };
       wireClassSearch(root);
@@ -241,7 +302,7 @@ function whenLabel(ms) {
 }
 
 async function renderTicketDesk(root, db) {
-  root.innerHTML = `<p class="gc-muted">読み込んでいます…</p>`;
+  root.innerHTML = panelLoadingHtml("よみこみ中…");
   const policy = await getDoc(doc(db, "settings", "ticketPolicy"));
   let perMonth = policy.data()?.ticketsPerMonth ?? 2;
   const rollover = policy.data()?.rolloverMonths ?? 1;
@@ -675,8 +736,15 @@ function wireAllDayToggle(root) {
     const on = button.getAttribute("aria-checked") === "true";
     startTime.closest("label").hidden = on;
     endTime.closest("label").hidden = on;
+    // Keep disabled+non-required so hidden time fields never block HTML validity.
+    startTime.disabled = on;
+    endTime.disabled = on;
     startTime.required = !on;
     endTime.required = !on;
+    if (on) {
+      startTime.value = "";
+      endTime.value = "";
+    }
     button.classList.toggle("is-on", on);
     const text = button.querySelector(".gc-switch-text");
     if (text) text.textContent = on ? "オン" : "オフ";
@@ -757,8 +825,29 @@ function sessionEnd(startsAt, endsAt, repeat) {
 
 function meaningfulTeacher(name) {
   const value = String(name || "").trim();
-  if (!value || /^(teacher|先生|先生未設定|未設定)$/i.test(value)) return "";
+  if (!value || /^(teacher|admin|owner|先生未設定|未設定)$/i.test(value)) return "";
   return value;
+}
+
+function teacherLabel(profileName, className, teacherId = "") {
+  return meaningfulTeacher(profileName)
+    || meaningfulTeacher(className)
+    || (teacherId ? "先生" : "");
+}
+
+async function loadTeacherDisplayNames(db, teacherIds) {
+  const names = new Map();
+  const ids = [...new Set((teacherIds || []).filter(Boolean))];
+  await Promise.all(ids.map(async (id) => {
+    try {
+      const snap = await getDoc(doc(db, "users", id));
+      const data = snap.data() || {};
+      names.set(id, data.displayName || data.email || "先生");
+    } catch {
+      names.set(id, "先生");
+    }
+  }));
+  return names;
 }
 
 function gameLabel(game) {
@@ -771,6 +860,10 @@ function levelLabel(level) {
   return { beginner: "Beginner", intermediate: "Intermediate", advanced: "Advanced" }[level] || level || "";
 }
 
+function levelLabelJa(level) {
+  return { beginner: "初級", intermediate: "中級", advanced: "上級" }[level] || levelLabel(level);
+}
+
 function classStatusLabel(item) {
   if (item.status === "cancelled") return "中止";
   if (item.status === "draft") return "下書き";
@@ -778,6 +871,62 @@ function classStatusLabel(item) {
   if (item.endsAt && item.endsAt.getTime() < now) return "終了";
   if (item.startsAt && item.startsAt.getTime() <= now) return "進行中";
   return "予定";
+}
+
+function isStaffRole(role) {
+  return role === "admin" || role === "owner";
+}
+
+function isStudentLikeRole(role) {
+  return role === "user" || role === "student" || role === "parent" || !role;
+}
+
+function weekdayJaFromKey(key) {
+  const date = new Date(`${key}T12:00:00+09:00`);
+  return ["日曜日", "月曜日", "火曜日", "水曜日", "木曜日", "金曜日", "土曜日"][date.getUTCDay()] || "";
+}
+
+function dayPeriodKey(item) {
+  if (!item?.startsAt) return "allday";
+  if (isAllDayClass(item)) return "allday";
+  const hourText = jstParts(item.startsAt).hour;
+  const hour = Number(hourText === "24" ? 0 : hourText);
+  if (hour < 12) return "morning";
+  if (hour < 17) return "afternoon";
+  return "evening";
+}
+
+function lessonCapacityInfo(item) {
+  const capacity = Number(item?.capacity);
+  if (!Number.isFinite(capacity) || capacity <= 0) return null;
+  const booked = Math.max(0, Number(item.bookedCount || 0));
+  return {
+    capacity,
+    booked: Math.min(booked, capacity),
+    free: Math.max(0, capacity - booked),
+  };
+}
+
+function lessonBookingBadge(list, item) {
+  const seats = lessonCapacityInfo(item);
+  const now = Date.now();
+  if (item.status === "cancelled") return { key: "cancelled", label: "キャンセル" };
+  if (list._booked?.has(item.id)) return { key: "booked", label: "予約済み" };
+  if (item.endsAt && item.endsAt.getTime() < now) return { key: "ended", label: "受付終了" };
+  if (seats && seats.free <= 0) return { key: "full", label: "満席" };
+  if (list._canBook) return { key: "open", label: "予約可能" };
+  return { key: "status", label: classStatusLabel(item) };
+}
+
+function gameMark(game) {
+  if (game === "minecraft") return { letter: "M", label: "Minecraft", tone: "minecraft" };
+  if (game === "roblox") return { letter: "R", label: "Roblox", tone: "roblox" };
+  const text = String(game || "?").trim();
+  return { letter: (text[0] || "?").toUpperCase(), label: gameLabel(game) || "クラス", tone: "other" };
+}
+
+function iconSvg(paths, viewBox = "0 0 24 24") {
+  return `<svg viewBox="${viewBox}" aria-hidden="true" focusable="false">${paths}</svg>`;
 }
 
 function visibleClasses(list) {
@@ -931,15 +1080,11 @@ function calendarArrow(label, path) {
 }
 
 function shiftCalendar(list, direction) {
-  if ((list._view || "month") === "week") {
-    list._anchor = shiftDateKey(list._anchor || jstKey(new Date()), direction * 7);
-  } else {
-    let year = list._month.year;
-    let month = list._month.month + direction;
-    if (month < 1) { month = 12; year -= 1; }
-    if (month > 12) { month = 1; year += 1; }
-    list._month = { year, month };
-  }
+  let year = list._month.year;
+  let month = list._month.month + direction;
+  if (month < 1) { month = 12; year -= 1; }
+  if (month > 12) { month = 1; year += 1; }
+  list._month = { year, month };
   drawClassCalendar(list);
 }
 
@@ -962,22 +1107,11 @@ function weekCells(anchorKey) {
   });
 }
 
-function rangeTitle(cells) {
-  const first = jstParts(new Date(`${cells[0].key}T12:00:00+09:00`));
-  const last = jstParts(new Date(`${cells[6].key}T12:00:00+09:00`));
-  if (first.year === last.year && first.month === last.month) {
-    return `${Number(first.year)}年${Number(first.month)}月${Number(first.day)}日–${Number(last.day)}日`;
-  }
-  return `${Number(first.month)}月${Number(first.day)}日–${Number(last.month)}月${Number(last.day)}日`;
-}
-
 function mountMonthPicker(title, list) {
   const picker = document.createElement("div");
   picker.className = "gc-month-picker";
   picker.hidden = true;
-  let year = (list._view || "month") === "week"
-    ? Number(jstParts(new Date(`${(list._anchor || jstKey(new Date()))}T12:00:00+09:00`)).year)
-    : list._month.year;
+  let year = list._month.year;
   const paint = () => {
     picker.replaceChildren();
     const years = document.createElement("div");
@@ -995,9 +1129,8 @@ function mountMonthPicker(title, list) {
       const button = document.createElement("button");
       button.type = "button";
       button.textContent = `${month}月`;
-      if (list._view !== "week" && year === list._month.year && month === list._month.month) button.className = "is-on";
+      if (year === list._month.year && month === list._month.month) button.className = "is-on";
       button.onclick = () => {
-        list._view = "month";
         list._month = { year, month };
         list._anchor = `${year}-${pad2(month)}-01`;
         picker.hidden = true;
@@ -1066,7 +1199,7 @@ function moveCalendarFocus(list, event) {
   const [year, month] = key.split("-").map(Number);
   list._selected = key;
   list._anchor = key;
-  if ((list._view || "month") !== "week" && (year !== list._month.year || month !== list._month.month)) {
+  if (year !== list._month.year || month !== list._month.month) {
     list._month = { year, month };
   }
   drawClassCalendar(list);
@@ -1074,16 +1207,14 @@ function moveCalendarFocus(list, event) {
 }
 
 function buildCalendarNav(list) {
-  const view = list._view || "month";
   const nav = document.createElement("div");
   nav.className = "gc-cal-nav";
   const title = document.createElement("button");
   title.type = "button";
   title.className = "gc-cal-title";
-  const cells = view === "week" ? weekCells(list._anchor || jstKey(new Date())) : null;
-  title.textContent = view === "week" ? rangeTitle(cells) : `${list._month.year}年${list._month.month}月`;
-  const prev = calendarArrow(view === "week" ? "前の週" : "前の月", "M14.5 6.5 9 12l5.5 5.5");
-  const next = calendarArrow(view === "week" ? "次の週" : "次の月", "m9.5 6.5 5.5 5.5-5.5 5.5");
+  title.textContent = `${list._month.year}年${list._month.month}月`;
+  const prev = calendarArrow("前の月", "M14.5 6.5 9 12l5.5 5.5");
+  const next = calendarArrow("次の月", "m9.5 6.5 5.5 5.5-5.5 5.5");
   prev.onclick = () => shiftCalendar(list, -1);
   next.onclick = () => shiftCalendar(list, 1);
   const today = document.createElement("button");
@@ -1091,25 +1222,9 @@ function buildCalendarNav(list) {
   today.className = "gc-today";
   today.textContent = "今日";
   today.onclick = () => focusToday(list);
-  const views = document.createElement("div");
-  views.className = "gc-view";
-  views.setAttribute("role", "group");
-  views.setAttribute("aria-label", "表示");
-  [["month", "月"], ["week", "週"]].forEach(([value, label]) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.textContent = label;
-    button.className = view === value ? "is-on" : "";
-    button.onclick = () => {
-      list._view = value;
-      if (!list._anchor) list._anchor = list._selected || jstKey(new Date());
-      drawClassCalendar(list);
-    };
-    views.appendChild(button);
-  });
-  nav.append(title, prev, next, today, views);
+  nav.append(title, prev, next, today);
   mountMonthPicker(title, list);
-  return { nav, cells };
+  return { nav };
 }
 
 function minutesOf(date) {
@@ -1133,72 +1248,6 @@ function layoutDayEvents(events) {
   });
   entries.forEach((entry) => { entry.columns = lanes.length || 1; });
   return entries;
-}
-
-function buildWeekTimeline(list, classes, todayKey) {
-  const cells = weekCells(list._anchor || todayKey);
-  const startHour = 8;
-  const endHour = 21;
-  const hourPx = 48;
-  const labels = ["日", "月", "火", "水", "木", "金", "土"];
-  const wrap = document.createElement("div");
-  wrap.className = "gc-timeweek";
-  const head = document.createElement("div");
-  head.className = "gc-timeweek-head";
-  head.appendChild(document.createElement("span"));
-  cells.forEach((cell) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "gc-timeweek-day";
-    if (cell.key === todayKey) button.classList.add("is-today");
-    if (cell.key === (list._selected || "")) button.classList.add("is-selected");
-    button.textContent = `${labels[new Date(`${cell.key}T12:00:00+09:00`).getUTCDay()]} ${cell.shown}`;
-    button.onclick = () => {
-      list._selected = cell.key;
-      openDayPanel(list, cell.key);
-    };
-    head.appendChild(button);
-  });
-  const body = document.createElement("div");
-  body.className = "gc-timeweek-body";
-  const hours = document.createElement("div");
-  hours.className = "gc-timeweek-hours";
-  for (let hour = startHour; hour < endHour; hour += 1) {
-    const span = document.createElement("span");
-    span.textContent = `${hour}:00`;
-    hours.appendChild(span);
-  }
-  body.appendChild(hours);
-  cells.forEach((cell) => {
-    const column = document.createElement("div");
-    column.className = `gc-timeweek-col${cell.key === todayKey ? " is-today" : ""}`;
-    const timed = layoutDayEvents(classes.filter((item) => item.startsAt && jstKey(item.startsAt) === cell.key));
-    timed.forEach((entry) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "gc-time-event";
-      const startMin = Math.max(entry.start, startHour * 60);
-      const endMin = Math.min(Math.max(entry.end, startMin + 30), endHour * 60);
-      const top = ((startMin - startHour * 60) / 60) * hourPx;
-      const height = Math.max(28, ((endMin - startMin) / 60) * hourPx - 4);
-      const width = 100 / entry.columns;
-      button.style.top = `${top}px`;
-      button.style.height = `${height}px`;
-      button.style.left = `calc(${entry.column * width}% + 3px)`;
-      button.style.width = `calc(${width}% - 6px)`;
-      const when = isAllDayClass(entry.item) ? "終日" : clockLabel(entry.item.startsAt);
-      button.innerHTML = `<strong>${escapeHtml(entry.item.title)}</strong><small>${escapeHtml(when)}</small>`;
-      button.title = entry.item.title;
-      button.onclick = (event) => {
-        event.stopPropagation();
-        openClassDetail(list, entry.item, list._booked?.has(entry.item.id), list._canBook);
-      };
-      column.appendChild(button);
-    });
-    body.appendChild(column);
-  });
-  wrap.append(head, body);
-  return wrap;
 }
 
 function buildMobileAgenda(list, classes, todayKey) {
@@ -1258,9 +1307,8 @@ function drawClassCalendar(list) {
   const monthNumber = month.month;
   const todayKey = jstKey(new Date());
   const visible = classes;
-  const view = list._view || "month";
   const built = buildCalendarNav(list);
-  const cells = view === "week" ? built.cells : monthCells(year, monthNumber);
+  const cells = monthCells(year, monthNumber);
   const multi = [];
   const singleByDay = new Map();
   visible.forEach((item) => {
@@ -1284,7 +1332,7 @@ function drawClassCalendar(list) {
     head.appendChild(cell);
   });
   const grid = document.createElement("div");
-  grid.className = view === "week" ? "gc-cal is-week" : "gc-cal";
+  grid.className = "gc-cal";
   grid.setAttribute("role", "grid");
   for (let index = 0; index < cells.length; index += 7) {
     grid.appendChild(buildCalendarWeek(list, cells.slice(index, index + 7), {
@@ -1294,7 +1342,7 @@ function drawClassCalendar(list) {
       canBook,
       todayKey,
       selected: list._selected || "",
-      maxEvents: view === "week" ? 8 : 3,
+      maxEvents: 3,
     }));
   }
   grid.addEventListener("keydown", (event) => moveCalendarFocus(list, event));
@@ -1307,16 +1355,15 @@ function drawClassCalendar(list) {
   if (navSlot) navSlot.replaceChildren(nav);
   else list.appendChild(nav);
   const agenda = buildMobileAgenda(list, classes, todayKey);
-  if (view === "week") list.append(buildWeekTimeline(list, classes, todayKey), agenda, dialog);
-  else list.append(head, grid, agenda, dialog);
+  list.append(head, grid, agenda, dialog);
   if (!classes.length) {
     const empty = document.createElement("p");
     empty.className = "gc-muted";
     empty.textContent = "公開中のクラスはまだありません。";
     list.appendChild(empty);
   }
-  const sheet = calendarHost(list)?.querySelector(":scope > .gc-day-sheet");
-  if (sheet?.dataset.date && !sheet.hidden) renderDayPanel(list, sheet);
+  const sheet = calendarHost(list)?.querySelector(":scope > .gc-day-dialog");
+  if (sheet?.open && sheet.dataset.date) renderDayPanel(list, sheet);
   const pendingDay = list._pendingDay;
   if (pendingDay) {
     list._pendingDay = "";
@@ -1409,24 +1456,37 @@ function buildCalendarWeek(list, week, state) {
 
 function ensureDaySheet(list) {
   const host = calendarHost(list);
-  let sheet = host?.querySelector(":scope > .gc-day-sheet");
+  let sheet = host?.querySelector(":scope > .gc-day-dialog");
+  if (sheet && (!sheet.querySelector(".gc-day-tile") || sheet.querySelector(".gc-day-actions"))) {
+    sheet.remove();
+    sheet = null;
+  }
   if (sheet) return sheet;
-  sheet = document.createElement("div");
-  sheet.className = "gc-day-sheet";
-  sheet.hidden = true;
+  sheet = document.createElement("dialog");
+  sheet.className = "gc-modal gc-day-dialog";
+  sheet.setAttribute("aria-labelledby", "gc-day-heading");
   sheet.innerHTML = `
-    <button type="button" class="gc-day-backdrop" aria-label="閉じる"></button>
-    <aside class="gc-day-panel" role="dialog" aria-labelledby="gc-day-heading">
-      <header class="gc-day-head">
+    <header class="gc-day-head">
+      <div class="gc-day-tile" aria-hidden="true">
+        <span data-day-month></span>
+        <strong data-day-num></strong>
+        <small data-day-weekday></small>
+      </div>
+      <div class="gc-day-head-copy">
         <h2 id="gc-day-heading"></h2>
+        <p class="gc-day-count" data-day-count></p>
+      </div>
+      <div class="gc-day-head-actions">
         <button type="button" class="gc-cal-plus gc-day-plus" aria-label="クラスを作る" hidden>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg>
+          ${iconSvg('<path d="M12 6v12M6 12h12"/>')}
         </button>
-      </header>
-      <div class="gc-day-body"></div>
-    </aside>`;
-  sheet.querySelector(".gc-day-backdrop").addEventListener("click", () => closeDaySheet(sheet));
-  sheet.querySelector(".gc-day-plus").addEventListener("click", () => {
+        <button type="button" class="gc-day-x" data-day-close aria-label="閉じる">
+          ${iconSvg('<path d="M7 7l10 10M17 7L7 17"/>')}
+        </button>
+      </div>
+    </header>
+    <div class="gc-day-body" tabindex="-1"></div>`;
+  const openCreateForDay = () => {
     const dialog = publishDialog(list);
     const key = sheet.dataset.date;
     if (!dialog || !key) return;
@@ -1434,7 +1494,18 @@ function ensureDaySheet(list) {
     const end = dialog.querySelector("#class-end-date");
     if (start) start.value = key;
     if (end) end.value = key;
+    sheet._resumeDay = "";
+    if (typeof sheet.close === "function" && sheet.open) sheet.close();
     dialog.showModal();
+  };
+  sheet.querySelector(".gc-day-plus").addEventListener("click", openCreateForDay);
+  sheet.querySelector("[data-day-close]").addEventListener("click", () => closeDaySheet(sheet));
+  sheet.addEventListener("cancel", (event) => {
+    event.preventDefault();
+    closeDaySheet(sheet);
+  });
+  sheet.addEventListener("click", (event) => {
+    if (event.target === sheet) closeDaySheet(sheet);
   });
   host.appendChild(sheet);
   return sheet;
@@ -1444,49 +1515,163 @@ function renderDayPanel(list, sheet) {
   const key = sheet.dataset.date;
   if (!key) return;
   const [year, month, day] = key.split("-").map(Number);
-  sheet.querySelector("#gc-day-heading").textContent = `${year}年${month}月${day}日`;
-  const plus = sheet.querySelector(".gc-day-plus");
-  plus.hidden = !publishDialog(list);
+  const weekday = weekdayJaFromKey(key);
+  sheet.querySelector("[data-day-month]").textContent = `${month}月`;
+  sheet.querySelector("[data-day-num]").textContent = String(day);
+  sheet.querySelector("[data-day-weekday]").textContent = weekday;
+  sheet.querySelector("#gc-day-heading").textContent = `${month}月${day}日のレッスン`;
+  const canCreate = Boolean(publishDialog(list));
+  sheet.querySelector(".gc-day-plus").hidden = !canCreate;
   const body = sheet.querySelector(".gc-day-body");
   body.replaceChildren();
   const queryText = (list.dataset.query || "").trim().toLowerCase();
-  const items = visibleClasses(list).filter((item) => coversDay(item, key) && classMatchesQuery(item, queryText))
-    .sort((a, b) => (a.startsAt?.getTime?.() || 0) - (b.startsAt?.getTime?.() || 0));
+  const items = visibleClasses(list)
+    .filter((item) => coversDay(item, key) && classMatchesQuery(item, queryText))
+    .sort((a, b) => {
+      const allA = isAllDayClass(a) ? 0 : 1;
+      const allB = isAllDayClass(b) ? 0 : 1;
+      if (allA !== allB) return allA - allB;
+      return (a.startsAt?.getTime?.() || 0) - (b.startsAt?.getTime?.() || 0)
+        || String(a.title || "").localeCompare(String(b.title || ""), "ja")
+        || String(a.id || "").localeCompare(String(b.id || ""));
+    });
+  const countEl = sheet.querySelector("[data-day-count]");
+  countEl.textContent = items.length ? `${items.length}件のレッスン` : "レッスンなし";
   if (!items.length) {
-    const empty = document.createElement("p");
-    empty.className = "gc-muted";
-    empty.textContent = "この日の予定はありません。";
+    const empty = document.createElement("div");
+    empty.className = "gc-day-empty";
+    const studentEmpty = isStudentLikeRole(list._role);
+    empty.innerHTML = `
+      <img src="images/fukurou.svg" alt="" width="56" height="60" decoding="async">
+      <p>${studentEmpty ? "この日のレッスンはないよ！" : "この日のクラスはありません"}</p>
+      ${canCreate ? `<p class="gc-day-empty-hint">右上の ＋ からクラスを追加できます。</p>` : ""}`;
     body.appendChild(empty);
     return;
   }
-  items.forEach((item) => body.appendChild(classCard(list, item, key)));
+  const titleCounts = new Map();
+  items.forEach((item) => {
+    const stamp = `${item.title}|${item.startsAt?.getTime?.() || 0}`;
+    titleCounts.set(stamp, (titleCounts.get(stamp) || 0) + 1);
+  });
+  const showSessionId = (item) => (titleCounts.get(`${item.title}|${item.startsAt?.getTime?.() || 0}`) || 0) > 1;
+  appendDayLessonGroups(list, body, items, key, showSessionId);
 }
 
-function classCard(list, item, key) {
+function appendDayLessonGroups(list, body, items, key, showSessionId) {
+  const useGroups = items.length >= 6 && items.some((item) => !isAllDayClass(item));
+  if (!useGroups) {
+    items.forEach((item) => body.appendChild(classCard(list, item, key, { showSessionId: showSessionId(item) })));
+    return;
+  }
+  const labels = { allday: "終日", morning: "午前", afternoon: "午後", evening: "夜" };
+  const order = ["allday", "morning", "afternoon", "evening"];
+  const groups = Object.fromEntries(order.map((name) => [name, []]));
+  items.forEach((item) => groups[dayPeriodKey(item)].push(item));
+  order.forEach((period) => {
+    const group = groups[period];
+    if (!group.length) return;
+    const heading = document.createElement("h3");
+    heading.className = "gc-day-group";
+    heading.textContent = labels[period];
+    body.appendChild(heading);
+    group.forEach((item) => body.appendChild(classCard(list, item, key, { showSessionId: showSessionId(item) })));
+  });
+}
+
+function classCard(list, item, key, options = {}) {
+  const seats = lessonCapacityInfo(item);
+  const badge = isStudentLikeRole(list._role)
+    ? lessonBookingBadge(list, item)
+    : { key: item.status === "cancelled" ? "cancelled" : "status", label: classStatusLabel(item) };
+  const teacher = teacherLabel(item.teacherName, "", item.teacherId);
+  const mark = gameMark(item.game);
+  const timeLabel = dayTimeLabel(item, key);
   const row = document.createElement("button");
   row.type = "button";
-  row.className = "gc-day-row";
-  const time = document.createElement("span");
-  time.textContent = dayTimeLabel(item, key);
-  const copy = document.createElement("span");
-  copy.className = "gc-day-copy";
-  const title = document.createElement("span");
-  title.className = "gc-day-title";
-  title.textContent = item.title;
-  const meta = document.createElement("span");
-  meta.className = "gc-day-teacher";
-  const teacher = list._role === "owner" || list._role === "admin" ? meaningfulTeacher(item.teacherName) : "";
-  meta.textContent = [
-    [gameLabel(item.game), levelLabel(item.difficulty)].filter(Boolean).join(" · "),
-    teacher,
-    `${Number(item.bookedCount || 0)} / ${Number(item.capacity || 6)}`,
-    classStatusLabel(item),
-  ].filter(Boolean).join(" · ");
-  copy.append(title, meta);
+  row.className = `gc-lesson-card is-${badge.key}`;
+  row.dataset.classId = item.id || "";
   row.title = item.title;
-  row.append(time, copy);
-  row.addEventListener("click", () => openClassDetail(list, item, list._booked?.has(item.id), list._canBook));
+
+  const top = document.createElement("div");
+  top.className = "gc-lesson-top";
+  const avatar = document.createElement("span");
+  avatar.className = `gc-lesson-game is-${mark.tone}`;
+  avatar.setAttribute("aria-hidden", "true");
+  avatar.textContent = mark.letter;
+  const copy = document.createElement("div");
+  copy.className = "gc-lesson-copy";
+  const title = document.createElement("span");
+  title.className = "gc-lesson-title";
+  title.textContent = item.title;
+  const course = document.createElement("span");
+  course.className = "gc-lesson-course";
+  course.textContent = [mark.label, levelLabelJa(item.difficulty)].filter(Boolean).join(" · ");
+  copy.append(title, course);
+  const status = document.createElement("span");
+  status.className = `gc-lesson-badge is-${badge.key}`;
+  status.textContent = badge.label;
+  top.append(avatar, copy, status);
+
+  const meta = document.createElement("div");
+  meta.className = "gc-lesson-meta";
+  const time = document.createElement("span");
+  time.className = "gc-lesson-time";
+  time.innerHTML = `${iconSvg('<circle cx="12" cy="12" r="8"/><path d="M12 8v5l3 2"/>')}<span>${escapeHtml(timeLabel)}</span>`;
+  meta.appendChild(time);
+  if (teacher) {
+    const who = document.createElement("span");
+    who.className = "gc-lesson-teacher";
+    who.innerHTML = `${iconSvg('<path d="M12 12a4 4 0 1 0-4-4 4 4 0 0 0 4 4Zm0 2c-4 0-7 2-7 4v1h14v-1c0-2-3-4-7-4Z"/>')}<span>担当：${escapeHtml(teacher)}${/先生$/.test(teacher) ? "" : "先生"}</span>`;
+    meta.appendChild(who);
+  }
+  if (options.showSessionId && item.id && isStaffRole(list._role)) {
+    const ref = document.createElement("span");
+    ref.className = "gc-lesson-ref";
+    ref.textContent = `ID …${String(item.id).slice(-4)}`;
+    meta.appendChild(ref);
+  }
+
+  const foot = document.createElement("div");
+  foot.className = "gc-lesson-foot";
+  if (seats) {
+    const cap = document.createElement("div");
+    cap.className = "gc-lesson-capacity";
+    const label = document.createElement("span");
+    label.className = "gc-lesson-cap-label";
+    label.textContent = isStudentLikeRole(list._role)
+      ? `空き ${seats.free} / ${seats.capacity}席`
+      : `予約人数：${seats.booked} / ${seats.capacity}人`;
+    const meter = document.createElement("span");
+    meter.className = "gc-lesson-seats";
+    meter.setAttribute("aria-hidden", "true");
+    for (let index = 0; index < seats.capacity; index += 1) {
+      const seat = document.createElement("i");
+      seat.className = index < seats.booked ? "is-taken" : "is-free";
+      meter.appendChild(seat);
+    }
+    cap.append(label, meter);
+    foot.appendChild(cap);
+  } else {
+    foot.appendChild(document.createElement("span"));
+  }
+  const chevron = document.createElement("span");
+  chevron.className = "gc-lesson-chevron";
+  chevron.setAttribute("aria-hidden", "true");
+  chevron.innerHTML = iconSvg('<path d="M9 6l6 6-6 6"/>');
+  foot.appendChild(chevron);
+
+  row.append(top, meta, foot);
+  row.addEventListener("click", () => openLessonFromDay(list, item, key));
   return row;
+}
+
+function openLessonFromDay(list, item, dayKey) {
+  const sheet = calendarHost(list)?.querySelector(":scope > .gc-day-dialog");
+  if (sheet) {
+    sheet._resumeDay = dayKey || sheet.dataset.date || "";
+    closeDaySheet(sheet, { skipFocus: true });
+  }
+  openClassDetail(list, item, list._booked?.has(item.id), list._canBook, { resumeDay: true });
 }
 
 function canDeleteClass(list, item) {
@@ -1498,24 +1683,25 @@ function canDeleteClass(list, item) {
   return false;
 }
 
-function openClassDetail(list, item, alreadyBooked, canBook) {
+function openClassDetail(list, item, alreadyBooked, canBook, options = {}) {
   const dialog = list.querySelector("#class-detail");
   const start = item.startsAt;
   const end = item.endsAt;
   const when = start
     ? `${start.toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" })}${end ? ` – ${end.toLocaleTimeString("ja-JP", { timeZone: "Asia/Tokyo", hour: "2-digit", minute: "2-digit" })}` : ""}`
     : "";
-  const seats = Math.max(0, Number(item.capacity || 6) - Number(item.bookedCount || 0));
+  const seatsInfo = lessonCapacityInfo(item);
+  const seats = seatsInfo ? seatsInfo.free : 0;
   dialog.querySelector("#class-detail-title").textContent = item.title;
   const body = dialog.querySelector("#class-detail-body");
   body.replaceChildren();
-  const teacher = meaningfulTeacher(item.teacherName);
+  const teacher = teacherLabel(item.teacherName, "", item.teacherId);
   [
     teacher ? ["先生", teacher] : null,
-    ["内容", `${gameLabel(item.game)} · ${levelLabel(item.difficulty)}`],
+    ["内容", `${gameLabel(item.game)} · ${levelLabelJa(item.difficulty)}`],
     ["日時", when],
-    ["予約", `${Number(item.bookedCount || 0)} / ${Number(item.capacity || 6)}`],
-    ["席", `残り ${seats}`],
+    seatsInfo ? ["予約", `${seatsInfo.booked} / ${seatsInfo.capacity}`] : null,
+    seatsInfo ? ["席", `残り ${seatsInfo.free}`] : null,
     ["状態", classStatusLabel(item)],
   ].filter(Boolean).forEach(([label, value]) => {
     const row = document.createElement("p");
@@ -1528,24 +1714,50 @@ function openClassDetail(list, item, alreadyBooked, canBook) {
   const status = dialog.querySelector("#class-detail-status");
   status.textContent = alreadyBooked ? "予約済み" : "";
   book.hidden = !canBook || alreadyBooked;
-  book.disabled = seats <= 0;
-  book.textContent = seats <= 0 ? "満席" : "予約する";
+  book.disabled = !seatsInfo || seats <= 0;
+  book.textContent = seatsInfo && seats <= 0 ? "満席" : "予約する";
+  const clearResume = () => {
+    const sheet = calendarHost(list)?.querySelector(":scope > .gc-day-dialog");
+    if (sheet) sheet._resumeDay = "";
+  };
+  const resumeDayIfNeeded = () => {
+    if (!options.resumeDay) return;
+    const sheet = calendarHost(list)?.querySelector(":scope > .gc-day-dialog");
+    const key = sheet?._resumeDay || "";
+    if (!sheet || !key) return;
+    sheet._resumeDay = "";
+    openDayPanel(list, key);
+  };
+  dialog.addEventListener("close", resumeDayIfNeeded, { once: true });
   book.onclick = async () => {
+    if (book.disabled) return;
     book.disabled = true;
+    book.classList.add("is-loading");
+    book.textContent = "予約しています…";
+    status.textContent = "";
     try {
       const studentId = document.getElementById("book-child")?.value;
       await callFunction("bookClass", studentId ? { classId: item.id, studentId } : { classId: item.id });
-      status.textContent = "予約しました。";
-      book.hidden = true;
       list._booked.add(item.id);
+      // Return to the month calendar (no detail / day popup).
+      clearResume();
+      if (dialog.open) dialog.close();
+      const daySheet = calendarHost(list)?.querySelector(":scope > .gc-day-dialog");
+      if (daySheet) closeDaySheet(daySheet);
+      await paintClasses(list, list._canBook);
+      showCalendarNotice(list, "予約しました。");
     } catch (error) {
-      status.textContent = error.message;
-      book.disabled = false;
+      console.error("[bookClass]", error);
+      status.textContent = error?.message || "予約できませんでした。";
+      book.disabled = !seatsInfo || seats <= 0;
+      book.classList.remove("is-loading");
+      book.textContent = seatsInfo && seats <= 0 ? "満席" : "予約する";
     }
   };
-  const staff = list._role === "admin" || list._role === "owner";
+  const staff = isStaffRole(list._role);
   workspace.hidden = !staff;
   workspace.onclick = () => {
+    clearResume();
     dialog.close();
     try { sessionStorage.setItem("gc-class-focus", item.id); } catch { /* ignore */ }
     document.querySelector('[data-hub-action="class-workspace"]')?.click();
@@ -1571,8 +1783,6 @@ function openClassDetail(list, item, alreadyBooked, canBook) {
       await callFunction("deleteClass", { classId: item.id });
       dialog.close();
       await paintClasses(list, list._canBook);
-      const daySheet = calendarHost(list)?.querySelector(":scope > .gc-day-sheet");
-      if (daySheet && !daySheet.hidden) renderDayPanel(list, daySheet);
       const note = list.closest(".gc-classes")?.querySelector("#class-status");
       if (note) {
         note.hidden = false;
@@ -1586,46 +1796,53 @@ function openClassDetail(list, item, alreadyBooked, canBook) {
   dialog.showModal();
 }
 
-function openDayPanel(list, key) {
-  const sheet = ensureDaySheet(list);
-  sheet.dataset.closeToken = String(Number(sheet.dataset.closeToken || 0) + 1);
-  sheet.dataset.date = key;
-  renderDayPanel(list, sheet);
-  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (reduce) {
-    sheet.hidden = false;
-    sheet.classList.add("is-open");
-    return;
+function showCalendarNotice(list, message) {
+  const host = list.closest(".gc-classes") || list.parentElement;
+  if (!host) return;
+  let note = host.querySelector("#class-status") || host.querySelector("[data-book-status]");
+  if (!note) {
+    note = document.createElement("p");
+    note.id = "class-status";
+    note.className = "gc-warn";
+    note.setAttribute("data-book-status", "");
+    list.before(note);
   }
-  if (sheet.hidden) {
-    sheet.classList.remove("is-open");
-    sheet.hidden = false;
-    sheet.getBoundingClientRect();
-  }
-  sheet.classList.add("is-open");
+  note.hidden = false;
+  note.classList.add("is-ok");
+  note.classList.remove("is-error");
+  note.textContent = message || "";
+  note.scrollIntoView({ block: "nearest", behavior: "smooth" });
 }
 
-function closeDaySheet(sheet) {
-  if (!sheet || sheet.hidden) return;
-  const token = String(Number(sheet.dataset.closeToken || 0) + 1);
-  sheet.dataset.closeToken = token;
-  sheet.classList.remove("is-open");
-  const finish = () => {
-    if (sheet.dataset.closeToken !== token || sheet.classList.contains("is-open")) return;
-    sheet.hidden = true;
-  };
-  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    finish();
-    return;
+function openDayPanel(list, key) {
+  list._selected = key;
+  list._anchor = key;
+  const sheet = ensureDaySheet(list);
+  sheet._returnFocus = document.activeElement;
+  sheet.dataset.date = key;
+  renderDayPanel(list, sheet);
+  if (typeof sheet.showModal === "function") {
+    if (!sheet.open) sheet.showModal();
+  } else {
+    sheet.hidden = false;
+    sheet.classList.add("is-open");
   }
-  const panel = sheet.querySelector(".gc-day-panel");
-  const done = (event) => {
-    if (event?.type === "transitionend" && (event.target !== panel || event.propertyName !== "transform")) return;
-    panel.removeEventListener("transitionend", done);
-    finish();
-  };
-  panel.addEventListener("transitionend", done);
-  window.setTimeout(done, 320);
+  queueMicrotask(() => sheet.querySelector(".gc-day-x")?.focus());
+}
+
+function closeDaySheet(sheet, options = {}) {
+  if (!sheet) return;
+  const focus = sheet._returnFocus;
+  if (typeof sheet.close === "function") {
+    if (sheet.open) sheet.close();
+  } else {
+    sheet.hidden = true;
+    sheet.classList.remove("is-open");
+  }
+  if (options.skipFocus) return;
+  if (focus && typeof focus.focus === "function" && document.contains(focus)) {
+    queueMicrotask(() => focus.focus());
+  }
 }
 
 async function linkedChildrenForBooking(db, uid) {
@@ -1655,7 +1872,7 @@ async function paintClasses(list, canBook) {
       if (item.data().status === "booked" && item.data().classId) booked.add(item.data().classId);
     });
   }
-  const classes = snap.docs.map((item) => {
+  let classes = snap.docs.map((item) => {
     const data = item.data();
     return {
       id: item.id,
@@ -1672,19 +1889,36 @@ async function paintClasses(list, canBook) {
       bookedCount: data.bookedCount,
     };
   }).sort((a, b) => (a.startsAt?.getTime?.() || 0) - (b.startsAt?.getTime?.() || 0));
+  // Staff isolation: non-owner teachers must never see other teachers' classes
+  // even if this path is reached outside the owner calendar route.
+  const staffUid = list._uid || getAuth().currentUser?.uid || "";
+  let scopedClasses = list._role === "admin" && staffUid
+    ? classes.filter((item) => item.teacherId === staffUid)
+    : classes;
+  // Resolve live display names so owner/staff calendars always show who teaches.
+  if (list._role === "owner" || list._role === "admin") {
+    const profileNames = await loadTeacherDisplayNames(
+      db,
+      scopedClasses.map((item) => item.teacherId),
+    );
+    scopedClasses = scopedClasses.map((item) => ({
+      ...item,
+      teacherName: teacherLabel(profileNames.get(item.teacherId), item.teacherName, item.teacherId),
+    }));
+  }
   if (!list._month) {
-    const anchor = classes.find((item) => item.startsAt && item.startsAt.getTime() >= Date.now() - 86400000) || classes[0];
+    const anchor = scopedClasses.find((item) => item.startsAt && item.startsAt.getTime() >= Date.now() - 86400000) || scopedClasses[0];
     const parts = jstParts(anchor?.startsAt || new Date());
     list._month = { year: Number(parts.year), month: Number(parts.month) };
   }
-  list._classes = classes;
+  list._classes = scopedClasses;
   const filter = list.closest(".gc-classes")?.querySelector("#class-teacher-filter");
   if (filter) {
     const current = list._teacherFilter || "";
     const names = new Map();
-    classes.forEach((item) => {
+    scopedClasses.forEach((item) => {
       if (!item.teacherId || names.has(item.teacherId)) return;
-      names.set(item.teacherId, meaningfulTeacher(item.teacherName) || item.teacherName || "先生");
+      names.set(item.teacherId, teacherLabel(item.teacherName, "", item.teacherId));
     });
     filter.replaceChildren(new Option("すべての先生", ""));
     [...names.entries()].sort((a, b) => a[1].localeCompare(b[1], "ja")).forEach(([id, name]) => {

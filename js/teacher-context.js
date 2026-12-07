@@ -187,17 +187,12 @@ export function consumeOpenReport() {
 }
 
 export function calendarView() {
-  try {
-    const saved = localStorage.getItem(VIEW_KEY);
-    return saved === "month" || saved === "week" ? saved : "week";
-  } catch {
-    return "week";
-  }
+  return "month";
 }
 
-export function saveCalendarView(view) {
+export function saveCalendarView(view = "month") {
   try {
-    localStorage.setItem(VIEW_KEY, view);
+    localStorage.setItem(VIEW_KEY, view === "week" ? "month" : "month");
   } catch { /* ignore */ }
 }
 

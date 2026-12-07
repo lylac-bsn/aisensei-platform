@@ -213,7 +213,7 @@ exports.publishClass = onCall({ region: REGION }, async (request) => {
   const availability = await db().collection("teacherPrivate").doc(teacherId).collection("availability").doc("settings").get();
   const ids = [];
   const duration = occurrenceEndMs(startsAtMs, endsAtMs, repeat) - startsAtMs;
-  if (availability.exists()) {
+  if (availability.exists) {
     for (let index = 0; index < count; index += 1) {
       const startsAt = shiftClassStart(startsAtMs, repeat, index);
       const conflict = availabilityConflict(availability.data(), startsAt.getTime(), startsAt.getTime() + duration);
@@ -265,40 +265,51 @@ exports.bookClass = onCall({ region: REGION }, async (request) => {
   }
 
   const bookingId = `${classId}__${studentId}`;
+  const policy = await classPolicy();
   let notice = null;
   try {
     await db().runTransaction(async (tx) => {
       const classRef = db().collection("classes").doc(classId);
-      const classSnap = await tx.get(classRef);
+      const bookingRef = db().collection("bookings").doc(bookingId);
+      const balanceRef = db().collection("ticketBalances").doc(studentId);
+      const studentRef = db().collection("users").doc(studentId);
+
+      // All transaction reads first.
+      const [classSnap, existing, balanceSnap, studentSnap] = await Promise.all([
+        tx.get(classRef),
+        tx.get(bookingRef),
+        tx.get(balanceRef),
+        tx.get(studentRef),
+      ]);
       if (!classSnap.exists || classSnap.data().status !== "open") {
         throw new HttpsError("not-found", "そのクラスは予約できません。");
       }
       const klass = classSnap.data();
-      const policy = await classPolicy();
+      const slotKey = String(klass.slotKey || "").trim();
+      if (!slotKey) {
+        throw new HttpsError("failed-precondition", "このクラスは予約できません。時間情報を確認してください。");
+      }
       const startsAtMs = klass.startsAt?.toMillis?.() || 0;
       const windowError = bookingWindowError(startsAtMs, Date.now(), policy);
       if (windowError) throw new HttpsError("failed-precondition", windowError);
       if (Number(klass.bookedCount || 0) >= Number(klass.capacity || MAX_CAPACITY)) {
         throw new HttpsError("resource-exhausted", "席が埋まっています。");
       }
-      const bookingRef = db().collection("bookings").doc(bookingId);
-      const existing = await tx.get(bookingRef);
       if (existing.exists && existing.data().status === "booked") {
         throw new HttpsError("already-exists", "このクラスは予約済みです。");
       }
-      const holdId = `${studentId}__${klass.slotKey}`;
-      const holdRef = db().collection("slotHolds").doc(holdId);
+      const holdRef = db().collection("slotHolds").doc(`${studentId}__${slotKey}`);
       const hold = await tx.get(holdRef);
       if (hold.exists) {
         throw new HttpsError("already-exists", "同じ時間に別のクラスが予約されています。");
       }
-      const balanceRef = db().collection("ticketBalances").doc(studentId);
-      const balanceSnap = await tx.get(balanceRef);
       const nowMs = Date.now();
       const spent = spendOne(balanceSnap.exists ? balanceSnap.data().lots : [], nowMs);
       if (!spent) {
         throw new HttpsError("failed-precondition", "チケットがありません。");
       }
+      const studentName = String(studentSnap.data()?.displayName || "生徒").slice(0, 40);
+
       tx.set(balanceRef, {
         lots: spent,
         available: availableOf(spent),
@@ -306,12 +317,10 @@ exports.bookClass = onCall({ region: REGION }, async (request) => {
       });
       tx.set(holdRef, {
         studentId,
-        slotKey: klass.slotKey,
+        slotKey,
         classId,
         bookingId,
       });
-      const studentSnap = await tx.get(db().collection("users").doc(studentId));
-      const studentName = String(studentSnap.data()?.displayName || "生徒").slice(0, 40);
       tx.set(bookingRef, {
         classId,
         studentId,
@@ -321,7 +330,7 @@ exports.bookClass = onCall({ region: REGION }, async (request) => {
         startsAt: klass.startsAt || null,
         bookedBy: user.uid,
         teacherId: klass.teacherId,
-        slotKey: klass.slotKey,
+        slotKey,
         status: "booked",
         createdAt: FieldValue.serverTimestamp(),
       });
@@ -336,7 +345,17 @@ exports.bookClass = onCall({ region: REGION }, async (request) => {
       };
     });
   } catch (error) {
+    console.error("[bookClass]", error?.code || "", error?.message || error);
     if (error instanceof HttpsError) throw error;
+    // Transactions sometimes wrap HttpsError; preserve the user-facing message when present.
+    const code = String(error?.code || "");
+    const message = String(error?.message || "");
+    if (code.startsWith("functions/") || ["not-found", "already-exists", "failed-precondition", "resource-exhausted", "permission-denied", "invalid-argument"].includes(code)) {
+      throw new HttpsError(code.replace(/^functions\//, ""), message || "予約できませんでした。");
+    }
+    if (/チケット|予約|席|クラス|時間/.test(message)) {
+      throw new HttpsError("failed-precondition", message);
+    }
     throw new HttpsError("internal", "予約できませんでした。");
   }
   if (notice) {

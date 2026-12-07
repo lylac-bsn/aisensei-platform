@@ -4,9 +4,9 @@ import { confirmAction } from "./ui-confirm.js?v=20261031-hw-voicefix";
 import { linesForQuestions, syncHomeworkVoiceRemote } from "./homework-voice-bank.js?v=20261128-nofeedback";
 import { unlockHomeworkAudio } from "./homework-audio.js?v=20261128-nofeedback";
 import { homeworkClass, setHomeworkClass } from "./teacher-context.js?v=20261106-teacher";
-import { withHubLoading } from "./hub-loading.js?v=20261129-bleed11";
+import { withHubLoading } from "./hub-loading.js?v=20261205-loadui1";
 
-const CACHE = "20261129-bleed11";
+const CACHE = "20261205-playfix3";
 const RESUME_KEY = "gc-hw-resume";
 const HUB_ACTION_KEY = "gc-hub-action";
 const HISTORY_KIND = "gcHwHub";
@@ -281,14 +281,20 @@ export async function mountHomeworkHub(root, options) {
     ? "assign"
     : "library";
   const isOwner = options.role === "owner";
-  const startTab = ["all", "official", "mine", "sent", ...(isOwner ? ["teachers"] : [])].includes(options.initialTab)
-    ? options.initialTab
+  const requestedTab = options.initialTab === "draft" ? "mine" : options.initialTab;
+  const startTab = ["all", "official", "mine", "sent", ...(isOwner ? ["teachers"] : [])].includes(requestedTab)
+    ? requestedTab
     : "all";
+  const initialMineScope = options.initialTab === "draft" || options.initialMineScope === "draft"
+    ? "draft"
+    : (options.initialTab === "sent" || options.initialMineScope === "sent" ? "sent" : "published");
   const state = {
     view: startView,
-    tab: startTab,
+    tab: startTab === "sent" ? "sent" : startTab,
+    mineScope: startTab === "sent" ? "sent" : initialMineScope,
     query: "",
     level: "all",
+    creatorFilter: "all",
     type: "all",
     sort: "recent",
     items: [],
@@ -312,7 +318,6 @@ export async function mountHomeworkHub(root, options) {
     teacherStatusFilter: "all",
     teacherLoading: false,
     teacherError: "",
-    mineScope: "published",
     selecting: false,
     selectedIds: new Set(),
   };
@@ -451,7 +456,7 @@ export async function mountHomeworkHub(root, options) {
             </button>
             <div class="hw-lib-filter-panel" id="hw-lib-filter-panel" hidden role="dialog" aria-label="絞り込み・並び替え">
               <p class="hw-lib-filter-panel-title">絞り込み・並び替え</p>
-              <label class="hw-lib-filter-field">
+              <label class="hw-lib-filter-field" data-filter-tabs="all,official,mine,sent,teachers">
                 <span>レベル</span>
                 <select id="hw-lib-level" aria-label="難易度で絞り込み">
                   <option value="all">すべてのレベル</option>
@@ -460,13 +465,45 @@ export async function mountHomeworkHub(root, options) {
                   <option value="advanced">Advanced</option>
                 </select>
               </label>
-              <label class="hw-lib-filter-field">
+              <label class="hw-lib-filter-field" data-filter-tabs="all,official">
+                <span>先生</span>
+                <select id="hw-lib-creator" aria-label="先生で絞り込み">
+                  <option value="all">すべての先生</option>
+                </select>
+              </label>
+              <label class="hw-lib-filter-field" data-filter-tabs="sent">
+                <span>クラス</span>
+                <select id="hw-lib-sent-class" aria-label="クラスで絞り込み">
+                  <option value="all">すべてのクラス</option>
+                </select>
+              </label>
+              <label class="hw-lib-filter-field" data-filter-tabs="teachers">
+                <span>先生</span>
+                <select id="hw-lib-teacher" aria-label="先生名で絞り込み">
+                  <option value="all">すべての先生</option>
+                </select>
+              </label>
+              <label class="hw-lib-filter-field" data-filter-tabs="teachers">
+                <span>クラス</span>
+                <select id="hw-lib-teacher-class" aria-label="クラスで絞り込み">
+                  <option value="all">すべてのクラス</option>
+                </select>
+              </label>
+              <label class="hw-lib-filter-field" data-filter-tabs="teachers">
+                <span>状態</span>
+                <select id="hw-lib-teacher-status" aria-label="状態で絞り込み">
+                  <option value="all"${state.teacherStatusFilter === "all" ? " selected" : ""}>すべて（作成・送信）</option>
+                  <option value="draft"${state.teacherStatusFilter === "draft" ? " selected" : ""}>作成のみ</option>
+                  <option value="assigned"${state.teacherStatusFilter === "assigned" ? " selected" : ""}>送信済み</option>
+                </select>
+              </label>
+              <label class="hw-lib-filter-field" data-filter-tabs="all,official,mine,teachers">
                 <span>問題形式</span>
                 <select id="hw-lib-type" aria-label="問題形式で絞り込み">
                   ${TYPE_FILTERS.map((row) => `<option value="${row.id}">${escapeHtml(row.label)}</option>`).join("")}
                 </select>
               </label>
-              <label class="hw-lib-filter-field">
+              <label class="hw-lib-filter-field" data-filter-tabs="all,official,mine,sent,teachers">
                 <span>並び替え</span>
                 <select id="hw-lib-sort" aria-label="並び替え">
                   <option value="recent">新しい順</option>
@@ -477,69 +514,33 @@ export async function mountHomeworkHub(root, options) {
             </div>
           </div>
         </div>
-        <div class="hw-lib-tabs" role="tablist" aria-label="宿題ライブラリ">
-          <button type="button" class="hw-lib-tab${state.tab === "all" ? " is-current" : ""}" data-tab="all" role="tab">すべて</button>
-          <button type="button" class="hw-lib-tab${state.tab === "official" ? " is-current" : ""}" data-tab="official" role="tab">公式テンプレート</button>
-          <button type="button" class="hw-lib-tab${state.tab === "mine" ? " is-current" : ""}" data-tab="mine" role="tab">マイライブラリ</button>
-          <button type="button" class="hw-lib-tab${state.tab === "sent" ? " is-current" : ""}" data-tab="sent" role="tab">送信済み</button>
-          ${isOwner ? `<button type="button" class="hw-lib-tab${state.tab === "teachers" ? " is-current" : ""}" data-tab="teachers" role="tab">先生の宿題リスト</button>` : ""}
-        </div>
-        <div class="hw-mine-toolbar" id="hw-mine-toolbar" ${state.tab === "mine" ? "" : "hidden"}>
-          <button type="button" class="hw-lib-draft-btn${state.mineScope === "draft" ? " is-current" : ""}" id="hw-mine-drafts" aria-pressed="${state.mineScope === "draft" ? "true" : "false"}"><span class="hw-lib-draft-ico" aria-hidden="true">${ICONS.draft}</span>下書き <em>${mineDraftCount()}</em></button>
-        </div>
-        <div class="hw-sent-toolbar" id="hw-sent-toolbar" ${state.tab === "sent" ? "" : "hidden"}>
-          <label class="hw-lib-filter">
-            <span class="visually-hidden">クラス</span>
-            <select id="hw-sent-class" aria-label="クラスで絞り込み">
-              <option value="all">すべてのクラス</option>
-              ${state.sentClasses.map((row) => `
-                <option value="${escapeHtml(row.id)}"${state.sentClassFilter === row.id ? " selected" : ""}>${escapeHtml(row.title)}</option>
-              `).join("")}
-            </select>
-          </label>
-          <p class="hw-sent-hint">クラスごとの送信済み宿題と、生徒の正誤・進捗を確認できます。</p>
-        </div>
-        <div class="hw-sent-toolbar hw-teacher-toolbar" id="hw-teacher-toolbar" ${state.tab === "teachers" ? "" : "hidden"}>
-          <label class="hw-lib-filter">
-            <span class="visually-hidden">先生</span>
-            <select id="hw-teacher-filter" aria-label="先生名で絞り込み">
-              <option value="all">すべての先生</option>
-              ${state.teacherTeachers.map((row) => `
-                <option value="${escapeHtml(row.id)}"${state.teacherFilter === row.id ? " selected" : ""}>${escapeHtml(row.name)}</option>
-              `).join("")}
-            </select>
-          </label>
-          <label class="hw-lib-filter">
-            <span class="visually-hidden">クラス</span>
-            <select id="hw-teacher-class" aria-label="クラスで絞り込み">
-              <option value="all">すべてのクラス</option>
-              ${state.teacherClasses.map((row) => `
-                <option value="${escapeHtml(row.id)}"${state.teacherClassFilter === row.id ? " selected" : ""}>${escapeHtml(row.title)}</option>
-              `).join("")}
-            </select>
-          </label>
-          <label class="hw-lib-filter">
-            <span class="visually-hidden">状態</span>
-            <select id="hw-teacher-status" aria-label="状態で絞り込み">
-              <option value="all"${state.teacherStatusFilter === "all" ? " selected" : ""}>すべて（作成・送信）</option>
-              <option value="draft"${state.teacherStatusFilter === "draft" ? " selected" : ""}>作成のみ</option>
-              <option value="assigned"${state.teacherStatusFilter === "assigned" ? " selected" : ""}>送信済み</option>
-            </select>
-          </label>
-          <p class="hw-sent-hint">先生が作った宿題・送信先クラス・進捗分析をまとめて確認できます。</p>
-        </div>
-        <div class="hw-select-toolbar" id="hw-select-toolbar" hidden>
-          <div class="hw-select-mode" id="hw-select-mode" hidden>
-            <label class="hw-select-all">
-              <input type="checkbox" id="hw-select-all" aria-label="表示中の宿題をすべて選択">
-              <span>すべて選択</span>
-            </label>
-            <span class="hw-select-count" id="hw-select-count">未選択</span>
+        <div class="hw-lib-tabs-row">
+          <div class="hw-lib-tabs" role="tablist" aria-label="宿題ライブラリ">
+            <button type="button" class="hw-lib-tab${state.tab === "all" ? " is-current" : ""}" data-tab="all" role="tab">すべて</button>
+            <button type="button" class="hw-lib-tab${state.tab === "official" ? " is-current" : ""}" data-tab="official" role="tab">公式テンプレート</button>
+            <button type="button" class="hw-lib-tab${state.tab === "mine" || state.tab === "sent" ? " is-current" : ""}" data-tab="mine" role="tab">マイライブラリ</button>
+            ${isOwner ? `<button type="button" class="hw-lib-tab${state.tab === "teachers" ? " is-current" : ""}" data-tab="teachers" role="tab">先生の宿題リスト</button>` : ""}
           </div>
-          <div class="hw-select-actions">
-            <button type="button" class="hw-select-toggle" id="hw-select-toggle" aria-pressed="false">選択</button>
-            <button type="button" class="hw-select-delete" id="hw-select-delete" disabled>削除</button>
+          <div class="hw-lib-controls" id="hw-lib-controls" hidden>
+            <div class="hw-select-toolbar" id="hw-select-toolbar" hidden>
+              <div class="hw-select-mode" id="hw-select-mode" hidden>
+                <label class="hw-select-all">
+                  <input type="checkbox" id="hw-select-all" aria-label="表示中の宿題をすべて選択">
+                  <span>すべて選択</span>
+                </label>
+                <span class="hw-select-count" id="hw-select-count">未選択</span>
+              </div>
+              <div class="hw-select-actions">
+                <button type="button" class="hw-select-toggle" id="hw-select-toggle" aria-pressed="false">選択</button>
+                <button type="button" class="hw-select-delete" id="hw-select-delete" disabled>削除</button>
+              </div>
+            </div>
           </div>
+        </div>
+        <div class="hw-lib-mine-scopes" id="hw-lib-mine-scopes" ${state.tab === "mine" || state.tab === "sent" ? "" : "hidden"} role="tablist" aria-label="マイライブラリの表示">
+          <button type="button" class="hw-lib-mine-scope${state.tab === "mine" && state.mineScope === "published" ? " is-current" : ""}" data-mine-scope="published" role="tab" aria-selected="${state.tab === "mine" && state.mineScope === "published" ? "true" : "false"}">公開中</button>
+          <button type="button" class="hw-lib-mine-scope${state.tab === "mine" && state.mineScope === "draft" ? " is-current" : ""}" data-mine-scope="draft" role="tab" aria-selected="${state.tab === "mine" && state.mineScope === "draft" ? "true" : "false"}">下書き <em data-draft-count>${mineDraftCount()}</em></button>
+          <button type="button" class="hw-lib-mine-scope${state.tab === "sent" || state.mineScope === "sent" ? " is-current" : ""}" data-mine-scope="sent" role="tab" aria-selected="${state.tab === "sent" || state.mineScope === "sent" ? "true" : "false"}">送信済み</button>
         </div>
         <div id="hw-lib-banner" class="hw-lib-banner" hidden></div>
         <div id="hw-lib-grid" class="hw-lib-grid${state.tab === "sent" ? " is-sent" : ""}" aria-live="polite"></div>
@@ -624,21 +625,45 @@ export async function mountHomeworkHub(root, options) {
     });
     hub.querySelectorAll("[data-tab]").forEach((btn) => {
       btn.onclick = async () => {
-        state.tab = btn.dataset.tab || "all";
+        const nextTab = btn.dataset.tab || "all";
+        if (nextTab === "mine") {
+          state.tab = "mine";
+          if (state.mineScope === "sent") state.mineScope = "published";
+        } else {
+          state.tab = nextTab;
+          if (state.mineScope === "sent") state.mineScope = "published";
+        }
         state.selecting = false;
         state.selectedIds.clear();
         updateTabs();
-        syncSentToolbar();
-        if (state.tab === "sent") await refreshSent();
-        else if (state.tab === "teachers") await refreshTeacherHomework();
+        syncFilterOptions();
+        if (state.tab === "teachers") await refreshTeacherHomework();
         else paintLibraryGrid();
       };
     });
-    hub.querySelector("#hw-mine-drafts")?.addEventListener("click", () => {
-      state.mineScope = state.mineScope === "draft" ? "published" : "draft";
-      state.selecting = false;
-      state.selectedIds.clear();
-      paintLibraryGrid();
+    hub.querySelectorAll("[data-mine-scope]").forEach((btn) => {
+      btn.onclick = async () => {
+        const next = btn.dataset.mineScope === "draft"
+          ? "draft"
+          : btn.dataset.mineScope === "sent"
+            ? "sent"
+            : "published";
+        if (next === "sent") {
+          if (state.tab === "sent" && state.mineScope === "sent") return;
+          state.tab = "sent";
+          state.mineScope = "sent";
+        } else {
+          if (state.tab === "mine" && state.mineScope === next) return;
+          state.tab = "mine";
+          state.mineScope = next;
+        }
+        state.selecting = false;
+        state.selectedIds.clear();
+        updateTabs();
+        syncFilterOptions();
+        if (state.tab === "sent") await refreshSent();
+        else paintLibraryGrid();
+      };
     });
     hub.querySelector("#hw-select-toggle")?.addEventListener("click", () => {
       state.selecting = !state.selecting;
@@ -654,38 +679,6 @@ export async function mountHomeworkHub(root, options) {
       paintLibraryGrid();
     });
     hub.querySelector("#hw-select-delete")?.addEventListener("click", () => deleteSelected());
-    const sentClass = hub.querySelector("#hw-sent-class");
-    if (sentClass) {
-      sentClass.value = state.sentClassFilter;
-      sentClass.onchange = () => {
-        state.sentClassFilter = sentClass.value || "all";
-        paintLibraryGrid();
-      };
-    }
-    const teacherFilter = hub.querySelector("#hw-teacher-filter");
-    if (teacherFilter) {
-      teacherFilter.value = state.teacherFilter;
-      teacherFilter.onchange = () => {
-        state.teacherFilter = teacherFilter.value || "all";
-        paintLibraryGrid();
-      };
-    }
-    const teacherClass = hub.querySelector("#hw-teacher-class");
-    if (teacherClass) {
-      teacherClass.value = state.teacherClassFilter;
-      teacherClass.onchange = () => {
-        state.teacherClassFilter = teacherClass.value || "all";
-        paintLibraryGrid();
-      };
-    }
-    const teacherStatus = hub.querySelector("#hw-teacher-status");
-    if (teacherStatus) {
-      teacherStatus.value = state.teacherStatusFilter;
-      teacherStatus.onchange = () => {
-        state.teacherStatusFilter = teacherStatus.value || "all";
-        paintLibraryGrid();
-      };
-    }
     const search = hub.querySelector("#hw-lib-q");
     const clear = hub.querySelector("#hw-lib-clear");
     search.value = state.query;
@@ -706,10 +699,16 @@ export async function mountHomeworkHub(root, options) {
   }
 
   function filterActiveCount() {
+    const tab = state.tab;
     return [
       state.level !== "all",
-      state.type !== "all",
       state.sort !== "recent",
+      (tab !== "sent" && state.type !== "all"),
+      ((tab === "all" || tab === "official") && state.creatorFilter !== "all"),
+      (tab === "sent" && state.sentClassFilter !== "all"),
+      (tab === "teachers" && state.teacherFilter !== "all"),
+      (tab === "teachers" && state.teacherClassFilter !== "all"),
+      (tab === "teachers" && state.teacherStatusFilter !== "all"),
     ].filter(Boolean).length;
   }
 
@@ -730,10 +729,24 @@ export async function mountHomeworkHub(root, options) {
     }
   }
 
+  function syncFilterPanelFields() {
+    const panel = hub.querySelector("#hw-lib-filter-panel");
+    if (!panel) return;
+    panel.querySelectorAll("[data-filter-tabs]").forEach((field) => {
+      const tabs = String(field.dataset.filterTabs || "").split(",").map((v) => v.trim()).filter(Boolean);
+      field.hidden = tabs.length > 0 && !tabs.includes(state.tab);
+    });
+  }
+
   function bindLibraryFilters() {
     const level = hub.querySelector("#hw-lib-level");
     const type = hub.querySelector("#hw-lib-type");
     const sort = hub.querySelector("#hw-lib-sort");
+    const creator = hub.querySelector("#hw-lib-creator");
+    const sentClass = hub.querySelector("#hw-lib-sent-class");
+    const teacher = hub.querySelector("#hw-lib-teacher");
+    const teacherClass = hub.querySelector("#hw-lib-teacher-class");
+    const teacherStatus = hub.querySelector("#hw-lib-teacher-status");
     const btn = hub.querySelector("#hw-lib-filter-btn");
     const panel = hub.querySelector("#hw-lib-filter-panel");
     const reset = hub.querySelector("#hw-lib-filter-reset");
@@ -741,27 +754,47 @@ export async function mountHomeworkHub(root, options) {
     level.value = state.level;
     type.value = state.type;
     sort.value = state.sort;
+    if (teacherStatus) teacherStatus.value = state.teacherStatusFilter || "all";
     const onChange = () => {
       state.level = level.value;
       state.type = type.value;
       state.sort = sort.value;
+      if (creator) state.creatorFilter = creator.value || "all";
+      if (sentClass) state.sentClassFilter = sentClass.value || "all";
+      if (teacher) state.teacherFilter = teacher.value || "all";
+      if (teacherClass) state.teacherClassFilter = teacherClass.value || "all";
+      if (teacherStatus) state.teacherStatusFilter = teacherStatus.value || "all";
       syncFilterButton(true);
       paintLibraryGrid();
     };
-    level.onchange = onChange;
-    type.onchange = onChange;
-    sort.onchange = onChange;
+    [level, type, sort, creator, sentClass, teacher, teacherClass, teacherStatus]
+      .filter(Boolean)
+      .forEach((el) => { el.onchange = onChange; });
     btn.onclick = (event) => {
       event.stopPropagation();
+      syncFilterOptions();
       syncFilterButton(panel.hidden);
     };
     reset?.addEventListener("click", () => {
       state.level = "all";
+      state.creatorFilter = "all";
       state.type = "all";
       state.sort = "recent";
+      state.sentClassFilter = "all";
+      state.teacherFilter = "all";
+      state.teacherClassFilter = "all";
+      state.teacherStatusFilter = "all";
+      state.selecting = false;
+      state.selectedIds.clear();
       level.value = "all";
       type.value = "all";
       sort.value = "recent";
+      if (creator) creator.value = "all";
+      if (sentClass) sentClass.value = "all";
+      if (teacher) teacher.value = "all";
+      if (teacherClass) teacherClass.value = "all";
+      if (teacherStatus) teacherStatus.value = "all";
+      syncFilterOptions();
       syncFilterButton(true);
       paintLibraryGrid();
     });
@@ -781,14 +814,31 @@ export async function mountHomeworkHub(root, options) {
       document.removeEventListener("pointerdown", onDocPointer);
       document.removeEventListener("keydown", onDocKey);
     };
+    syncFilterOptions();
     syncFilterButton(false);
   }
 
   function updateTabs() {
     hub.querySelectorAll(".hw-lib-tab").forEach((tab) => {
-      tab.classList.toggle("is-current", tab.dataset.tab === state.tab);
+      const key = tab.dataset.tab;
+      const on = key === "mine"
+        ? (state.tab === "mine" || state.tab === "sent")
+        : key === state.tab;
+      tab.classList.toggle("is-current", on);
     });
-    syncMineToolbar();
+    const scopes = hub.querySelector("#hw-lib-mine-scopes");
+    if (scopes) scopes.hidden = !(state.tab === "mine" || state.tab === "sent");
+    hub.querySelectorAll("[data-mine-scope]").forEach((btn) => {
+      const scope = btn.dataset.mineScope;
+      const on = scope === "sent"
+        ? state.tab === "sent"
+        : state.tab === "mine" && state.mineScope === scope;
+      btn.classList.toggle("is-current", on);
+      btn.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    const draftCount = hub.querySelector("[data-draft-count]");
+    if (draftCount) draftCount.textContent = String(mineDraftCount());
+    syncFilterOptions();
   }
 
   function isMineDraft(item) {
@@ -801,18 +851,6 @@ export async function mountHomeworkHub(root, options) {
 
   function mineDraftCount() {
     return state.items.filter((item) => isMineDraft(item)).length;
-  }
-
-  function syncMineToolbar() {
-    const bar = hub.querySelector("#hw-mine-toolbar");
-    const btn = hub.querySelector("#hw-mine-drafts");
-    if (bar) bar.hidden = state.tab !== "mine";
-    if (!btn) return;
-    const on = state.mineScope === "draft";
-    btn.classList.toggle("is-current", on);
-    btn.setAttribute("aria-pressed", on ? "true" : "false");
-    const em = btn.querySelector("em");
-    if (em) em.textContent = String(mineDraftCount());
   }
 
   function skeletonHtml() {
@@ -872,25 +910,59 @@ export async function mountHomeworkHub(root, options) {
     }
   }
 
-  function syncSentToolbar() {
-    const toolbar = hub.querySelector("#hw-sent-toolbar");
-    const teacherToolbar = hub.querySelector("#hw-teacher-toolbar");
+  function browseTeacherOptions() {
+    const source = state.items.filter((item) => {
+      if (state.tab === "official") return Boolean(item.official);
+      if (state.tab === "all") return Boolean(item.official || item.published === true);
+      return true;
+    });
+    const byId = new Map();
+    source.forEach((item) => {
+      const id = item.teacherId || item.creatorName || "";
+      if (!id || byId.has(id)) return;
+      const name = String(item.creatorName || item.teacherName || "").trim() || "先生";
+      byId.set(id, name);
+    });
+    return [...byId.entries()]
+      .map(([id, name]) => ({ id, name }))
+      .sort((a, b) => a.name.localeCompare(b.name, "ja"));
+  }
+
+  function syncFilterOptions() {
     const grid = hub.querySelector("#hw-lib-grid");
-    if (toolbar) toolbar.hidden = state.tab !== "sent";
-    if (teacherToolbar) teacherToolbar.hidden = state.tab !== "teachers";
     if (grid) grid.classList.toggle("is-sent", state.tab === "sent");
-    const select = hub.querySelector("#hw-sent-class");
-    if (select) {
+    syncFilterPanelFields();
+
+    const level = hub.querySelector("#hw-lib-level");
+    const type = hub.querySelector("#hw-lib-type");
+    const sort = hub.querySelector("#hw-lib-sort");
+    if (level) level.value = state.level || "all";
+    if (type) type.value = state.type || "all";
+    if (sort) sort.value = state.sort || "recent";
+
+    const creator = hub.querySelector("#hw-lib-creator");
+    if (creator) {
+      const options = browseTeacherOptions();
+      const current = state.creatorFilter || "all";
+      creator.innerHTML = `<option value="all">すべての先生</option>${options.map((row) =>
+        `<option value="${escapeHtml(row.id)}">${escapeHtml(row.name)}</option>`).join("")}`;
+      creator.value = options.some((row) => row.id === current) ? current : "all";
+      state.creatorFilter = creator.value;
+    }
+
+    const sentClass = hub.querySelector("#hw-lib-sent-class");
+    if (sentClass) {
       const current = state.sentClassFilter;
-      select.innerHTML = `
+      sentClass.innerHTML = `
         <option value="all">すべてのクラス</option>
         ${state.sentClasses.map((row) => `
           <option value="${escapeHtml(row.id)}">${escapeHtml(row.title)}</option>
         `).join("")}`;
-      select.value = state.sentClasses.some((row) => row.id === current) ? current : "all";
-      state.sentClassFilter = select.value;
+      sentClass.value = state.sentClasses.some((row) => row.id === current) ? current : "all";
+      state.sentClassFilter = sentClass.value;
     }
-    const teacherSelect = hub.querySelector("#hw-teacher-filter");
+
+    const teacherSelect = hub.querySelector("#hw-lib-teacher");
     if (teacherSelect) {
       const current = state.teacherFilter;
       teacherSelect.innerHTML = `
@@ -901,7 +973,8 @@ export async function mountHomeworkHub(root, options) {
       teacherSelect.value = state.teacherTeachers.some((row) => row.id === current) ? current : "all";
       state.teacherFilter = teacherSelect.value;
     }
-    const teacherClass = hub.querySelector("#hw-teacher-class");
+
+    const teacherClass = hub.querySelector("#hw-lib-teacher-class");
     if (teacherClass) {
       const current = state.teacherClassFilter;
       teacherClass.innerHTML = `
@@ -912,8 +985,11 @@ export async function mountHomeworkHub(root, options) {
       teacherClass.value = state.teacherClasses.some((row) => row.id === current) ? current : "all";
       state.teacherClassFilter = teacherClass.value;
     }
-    const teacherStatus = hub.querySelector("#hw-teacher-status");
-    if (teacherStatus) teacherStatus.value = state.teacherStatusFilter;
+
+    const teacherStatus = hub.querySelector("#hw-lib-teacher-status");
+    if (teacherStatus) teacherStatus.value = state.teacherStatusFilter || "all";
+
+    syncFilterButton(hub.querySelector("#hw-lib-filter-panel")?.hidden === false);
   }
 
   async function refreshTeacherHomework({ quiet = false } = {}) {
@@ -930,7 +1006,7 @@ export async function mountHomeworkHub(root, options) {
       state.teacherTeachers = Array.isArray(remote.teachers) ? remote.teachers : [];
       state.teacherClasses = Array.isArray(remote.classes) ? remote.classes : [];
       updateTabs();
-      syncSentToolbar();
+      syncFilterOptions();
       if (state.tab === "teachers") paintLibraryGrid();
     } catch (error) {
       state.teacherError = friendlyLoadError(error);
@@ -943,6 +1019,25 @@ export async function mountHomeworkHub(root, options) {
     }
   }
 
+  async function resolveSenderName(fallback = "") {
+    const known = String(fallback || "").trim();
+    if (known && !/^(先生|teacher|admin|owner)$/i.test(known)) return known;
+    if (state.senderName) return state.senderName;
+    if (options.lab) {
+      state.senderName = "プレビュー";
+      return state.senderName;
+    }
+    if (!options.db || !options.uid) return known || "先生";
+    try {
+      const snap = await getDoc(doc(options.db, "users", options.uid));
+      const data = snap.data() || {};
+      state.senderName = String(data.displayName || data.email || "").trim() || known || "先生";
+    } catch {
+      state.senderName = known || "先生";
+    }
+    return state.senderName;
+  }
+
   async function refreshSent({ quiet = false } = {}) {
     if (!quiet && state.tab === "sent") {
       const grid = hub.querySelector("#hw-lib-grid");
@@ -952,10 +1047,17 @@ export async function mountHomeworkHub(root, options) {
     state.sentError = "";
     try {
       const remote = await options.callFunction("listSentHomework", {});
-      state.sentItems = Array.isArray(remote.items) ? remote.items : [];
+      const rows = Array.isArray(remote.items) ? remote.items : [];
+      const sender = await resolveSenderName(rows[0]?.teacherName || rows[0]?.creatorName || "");
+      state.sentItems = rows.map((item) => ({
+        ...item,
+        teacherId: item.teacherId || options.uid || "",
+        teacherName: item.teacherName || item.creatorName || sender,
+        creatorName: item.creatorName || item.teacherName || sender,
+      }));
       state.sentClasses = Array.isArray(remote.classes) ? remote.classes : [];
       updateTabs();
-      syncSentToolbar();
+      syncFilterOptions();
       if (state.tab === "sent") paintLibraryGrid();
     } catch (error) {
       state.sentError = friendlyLoadError(error);
@@ -972,11 +1074,19 @@ export async function mountHomeworkHub(root, options) {
     const q = state.query.toLowerCase();
     let rows = state.items.filter((item) => {
       if (state.tab === "official" && !item.official) return false;
-      if (state.tab === "mine" && (item.official || item.teacherId !== options.uid)) return false;
-      if (state.tab === "mine" && state.mineScope === "draft" && item.published === true) return false;
-      if (state.tab === "mine" && state.mineScope !== "draft" && item.published !== true) return false;
+      if (state.tab === "mine") {
+        if (state.mineScope === "draft") {
+          if (!isMineDraft(item)) return false;
+        } else if (!isMinePublished(item)) {
+          return false;
+        }
+      }
       if (state.tab === "all" && !item.official && item.published !== true) return false;
       if (state.level !== "all" && item.level !== state.level) return false;
+      if ((state.tab === "all" || state.tab === "official")
+        && state.creatorFilter !== "all"
+        && item.teacherId !== state.creatorFilter
+        && item.creatorName !== state.creatorFilter) return false;
       if (state.type !== "all" && !(item.types || []).includes(state.type)) return false;
       if (!q) return true;
       const hay = `${item.title} ${item.description} ${item.creatorName} ${(item.types || []).join(" ")}`.toLowerCase();
@@ -1074,7 +1184,9 @@ export async function mountHomeworkHub(root, options) {
         <div class="hw-lib-empty-state">
           <div class="hw-lib-empty-art" aria-hidden="true">${THEME_ART.default.svg}</div>
           <h3>${drafts ? "下書きはありません" : "公開した宿題はまだありません"}</h3>
-          <p>${drafts ? "作成中の宿題はここに入ります。" : "下書きは「下書き」に入ります。公開すると、ここに並びます。"}</p>
+          <p>${drafts
+            ? "自分で作成中の宿題だけがここに入ります。公開すると「公開中」に並びます。"
+            : "下書きは「下書き」に入ります。公開すると、ここに並びます。"}</p>
           <button type="button" class="hw-lib-create-btn" data-lib="create-empty">＋ 新しい宿題を作成</button>
         </div>`;
     }
@@ -1113,26 +1225,42 @@ export async function mountHomeworkHub(root, options) {
   }
 
   function sentCardHtml(item) {
+    const theme = themeFor(item);
+    const art = THEME_ART[theme] || THEME_ART.default;
     const classes = (item.classNames || []).join("・") || "クラス未設定";
+    const teacher = publisherLabel(item.teacherName || item.creatorName || state.senderName || "");
     const sentOn = formatSentDate(item.createdAt || item.updatedAt);
     const picked = state.selecting && state.selectedIds.has(item.id);
+    const levelBadge = `<span class="hw-lib-badge is-level-${escapeHtml(item.level || "beginner")}">${escapeHtml(LEVEL_LABEL[item.level] || item.level || "Beginner")}</span>`;
+    const statusBadge = `<span class="hw-lib-badge is-shared">送信済み</span>`;
+    const whenBadge = `<span class="hw-lib-badge is-private">${escapeHtml(sentOn ? `${sentOn} 配信` : "配信済み")}</span>`;
     return `
-      <article class="hw-sent-card${picked ? " is-selected" : ""}" data-sent-open="${escapeHtml(item.id)}" role="button" tabindex="0" aria-label="${escapeHtml(item.title)}の進捗を見る">
+      <article class="hw-lib-card hw-sent-lib-card theme-${theme}${picked ? " is-selected" : ""}" data-sent-open="${escapeHtml(item.id)}" role="button" tabindex="0" aria-label="${escapeHtml(item.title)}の進捗を見る">
         ${selectBox(item)}
-        <div class="hw-sent-card-top">
-          <span class="hw-lib-badge is-level-${escapeHtml(item.level || "beginner")}">${escapeHtml(LEVEL_LABEL[item.level] || item.level || "Beginner")}</span>
-          <small>${escapeHtml(sentOn ? `${sentOn} 配信` : "配信済み")}</small>
+        <div class="hw-lib-card-art" aria-hidden="true">
+          <span class="hw-lib-card-art-label">宿題</span>
+          ${art.svg}
         </div>
-        <h3>${escapeHtml(item.title)}</h3>
-        <p class="hw-sent-card-classes">${escapeHtml(classes)}</p>
-        <div class="hw-sent-card-stats">
-          <span>${ICONS.person}<em>${item.assigneeCount || 0}人</em></span>
-          <span>${ICONS.book}<em>${item.questionCount || 0}問</em></span>
-          <span><em>${escapeHtml(formatDueShort(item.dueOn))}</em></span>
-        </div>
-        <div class="hw-sent-card-actions">
-          <button type="button" class="hw-lib-use" data-sent-open="${escapeHtml(item.id)}">進捗・分析を見る →</button>
-          <button type="button" class="hw-sent-delete" data-sent-del="${escapeHtml(item.id)}" aria-label="${escapeHtml(item.title)}を削除">削除</button>
+        <div class="hw-lib-card-body">
+          <div class="hw-lib-card-badges">${statusBadge}${levelBadge}${whenBadge}</div>
+          <h3>${escapeHtml(item.title)}</h3>
+          <p class="hw-lib-card-desc">${escapeHtml(teacher)} · ${escapeHtml(classes)}</p>
+          <div class="hw-lib-card-stats">
+            <span title="配信人数">${ICONS.person}<em>${item.assigneeCount || 0}人</em></span>
+            <span title="問題数">${ICONS.book}<em>${item.questionCount || 0}問</em></span>
+            <span title="提出期限"><em>${escapeHtml(formatDueShort(item.dueOn))}</em></span>
+          </div>
+          <div class="hw-lib-card-actions">
+            <button type="button" class="hw-lib-use" data-sent-open="${escapeHtml(item.id)}">進捗・分析を見る →</button>
+            <div class="hw-lib-card-secondary">
+              <div class="hw-lib-more">
+                <button type="button" class="hw-lib-more-btn" data-more aria-label="その他の操作">⋯</button>
+                <div class="hw-lib-menu" hidden>
+                  <button type="button" class="is-danger" data-sent-del="${escapeHtml(item.id)}">削除</button>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </article>`;
   }
@@ -1222,8 +1350,7 @@ export async function mountHomeworkHub(root, options) {
     const grid = hub.querySelector("#hw-lib-grid");
     if (!grid) return;
     closeMenus();
-    syncSentToolbar();
-    syncMineToolbar();
+    syncFilterOptions();
     syncSelectToolbar();
     if (state.tab === "teachers") {
       const items = filteredTeacherItems();
@@ -1250,7 +1377,18 @@ export async function mountHomeworkHub(root, options) {
         btn.onclick = (event) => {
           event.preventDefault();
           event.stopPropagation();
+          closeMenus();
           deleteSentItem(btn.dataset.sentDel);
+        };
+      });
+      grid.querySelectorAll("[data-more]").forEach((btn) => {
+        btn.onclick = (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          const menu = btn.parentElement?.querySelector(".hw-lib-menu");
+          const open = menu && !menu.hidden;
+          closeMenus();
+          if (menu && !open) menu.hidden = false;
         };
       });
       return;
@@ -1302,6 +1440,7 @@ export async function mountHomeworkHub(root, options) {
 
   function syncSelectToolbar() {
     const bar = hub.querySelector("#hw-select-toolbar");
+    const controls = hub.querySelector("#hw-lib-controls");
     if (!bar) return;
     const items = currentDeletableItems();
     const visible = new Set(items.map((item) => item.id));
@@ -1310,6 +1449,7 @@ export async function mountHomeworkHub(root, options) {
     }
     const count = items.filter((item) => state.selectedIds.has(item.id)).length;
     bar.hidden = items.length === 0;
+    if (controls) controls.hidden = items.length === 0;
     const mode = hub.querySelector("#hw-select-mode");
     const toggle = hub.querySelector("#hw-select-toggle");
     const all = hub.querySelector("#hw-select-all");
@@ -1391,7 +1531,7 @@ export async function mountHomeworkHub(root, options) {
   function statusLabel(status) {
     if (status === "completed") return "完了";
     if (status === "in_progress") return "進行中";
-    return "未着手";
+    return "未開始";
   }
 
   function typeLabel(type) {
@@ -1408,12 +1548,61 @@ export async function mountHomeworkHub(root, options) {
     return `${Math.floor(minutes / 60)}時間${minutes % 60}分`;
   }
 
+  function formatDateTime(ms) {
+    if (!ms) return "—";
+    try {
+      return new Date(ms).toLocaleString("ja-JP", {
+        timeZone: "Asia/Tokyo",
+        month: "short",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+    } catch {
+      return "—";
+    }
+  }
+
+  function publisherLabel(name) {
+    const value = String(name || "").trim();
+    if (!value || /^(先生|teacher|admin|owner|user)$/i.test(value)) return "不明";
+    return value;
+  }
+
+  function studentInitial(name) {
+    const value = String(name || "生徒").trim();
+    return (value.charAt(0) || "?").toUpperCase();
+  }
+
+  function qNumber(n) {
+    return String(Math.max(1, Number(n) || 1)).padStart(2, "0");
+  }
+
+  function accuracyTone(rate) {
+    if (rate == null) return "none";
+    if (rate >= 80) return "good";
+    if (rate >= 50) return "mid";
+    return "low";
+  }
+
+  function metricOrDash(value, suffix = "") {
+    if (value == null || Number.isNaN(value)) return "—";
+    return `${value}${suffix}`;
+  }
+
   async function openSentDetail(id, origin = "sent", { historyMode = "push" } = {}) {
     if (!id) return;
     state.sentDetailOrigin = origin === "teachers" ? "teachers" : "sent";
     state.view = "sent-detail";
+    state.sentDetailUi = {
+      studentFilter: "all",
+      studentSort: "status",
+      questionFilter: "all",
+      questionSort: "order",
+      questionType: "",
+    };
     hub.innerHTML = `
-      <div class="hw-lib hw-sent-detail">
+      <div class="hw-lib hw-sent-detail hw-analytics">
         <p class="hw-lib-status is-loading">進捗を読み込み中…</p>
       </div>`;
     try {
@@ -1439,118 +1628,372 @@ export async function mountHomeworkHub(root, options) {
     }
   }
 
+  function analyticsInsights(detail) {
+    const questions = Array.isArray(detail.questions) ? detail.questions : [];
+    const tips = [];
+    const lowFirst = [...questions]
+      .filter((q) => q.firstCorrectRate != null && q.attempted > 0)
+      .sort((a, b) => (a.firstCorrectRate - b.firstCorrectRate) || (a.number - b.number))
+      .slice(0, 2);
+    lowFirst.forEach((q) => {
+      if (q.firstCorrectRate >= 80) return;
+      tips.push({
+        title: `初回正答率が低かった問題（No.${qNumber(q.number)}）`,
+        detail: `${typeLabel(q.type)}「${q.prompt || "（問題文なし）"}」— ${q.attempted || 0}人中${q.struggles || 0}人が初回で間違えました。`,
+      });
+    });
+    const lowAcc = [...questions]
+      .filter((q) => q.correctRate != null && q.correctRate < 50 && q.attempted > 0)
+      .sort((a, b) => (a.correctRate - b.correctRate) || (a.number - b.number))
+      .slice(0, 2);
+    lowAcc.forEach((q) => {
+      tips.push({
+        title: `正答率が低かった問題（No.${qNumber(q.number)}）`,
+        detail: `${typeLabel(q.type)}「${q.prompt || "（問題文なし）"}」— 正答率 ${q.correctRate}%（${q.correct}/${q.attempted}人）。`,
+      });
+    });
+    const vocab = [...questions]
+      .filter((q) => q.vocabKey && q.firstCorrectRate != null && q.firstCorrectRate < 60 && q.attempted > 0)
+      .slice(0, 2);
+    vocab.forEach((q) => {
+      tips.push({
+        title: "正答率が低かった英単語",
+        detail: `「${q.vocabKey}」— 初回正答率 ${q.firstCorrectRate}%（回答 ${q.attempted}人）。`,
+      });
+    });
+    const byType = new Map();
+    questions.forEach((q) => {
+      if (q.correctRate == null) return;
+      const key = q.type || "other";
+      const row = byType.get(key) || { type: key, sum: 0, n: 0 };
+      row.sum += q.correctRate;
+      row.n += 1;
+      byType.set(key, row);
+    });
+    const hardType = [...byType.values()]
+      .map((row) => ({ ...row, avg: Math.round(row.sum / row.n) }))
+      .sort((a, b) => a.avg - b.avg)[0];
+    if (hardType && hardType.avg < 70 && hardType.n >= 1) {
+      tips.push({
+        title: "間違いが多かった問題タイプ",
+        detail: `${typeLabel(hardType.type)} の平均正答率は ${hardType.avg}% でした（${hardType.n}問）。`,
+      });
+    }
+    const recovered = questions.filter((q) => q.struggles > 0 && q.correct >= q.struggles).slice(0, 1);
+    recovered.forEach((q) => {
+      tips.push({
+        title: "復習後に正解できた問題",
+        detail: `No.${qNumber(q.number)}「${q.prompt || ""}」— 初回ミス ${q.struggles}人のうち、最終的に ${q.correct}人が正解しています。`,
+      });
+    });
+    return tips.slice(0, 4);
+  }
+
   function sentDetailHtml(detail) {
     const assignment = detail.assignment || {};
     const summary = detail.summary || {};
-    const students = Array.isArray(detail.students) ? detail.students : [];
-    const questions = Array.isArray(detail.questions) ? detail.questions : [];
     const classes = (assignment.classNames || []).join("・") || "クラス未設定";
-    const backLabel = state.sentDetailOrigin === "teachers" ? "先生の宿題リスト" : "送信済み";
-    const teacherMeta = state.sentDetailOrigin === "teachers" && assignment.teacherName
-      ? `${escapeHtml(assignment.teacherName)} · `
-      : "";
+    const teacher = publisherLabel(assignment.teacherName);
+    const qCount = assignment.questionCount || 0;
+    const assigneeCount = summary.assigneeCount || 0;
+    const completedCount = summary.completedCount || 0;
+    const inProgressCount = summary.inProgressCount
+      ?? Math.max(0, (summary.startedCount || 0) - completedCount);
+    const notStartedCount = summary.notStartedCount
+      ?? Math.max(0, assigneeCount - completedCount - inProgressCount);
+    const completionRate = summary.completionRate
+      ?? (assigneeCount ? Math.round((completedCount / assigneeCount) * 100) : 0);
+    const avgProgress = summary.avgProgress ?? summary.avgPercent ?? 0;
+    const avgAnswered = summary.avgAnswered;
+    const avgAccuracy = summary.avgAccuracy;
+    const avgStars = summary.avgStars;
+    const dueLabel = assignment.dueOn ? formatDueShort(assignment.dueOn).replace(/まで$/, "") : "—";
+    const publishedLabel = formatDateTime(assignment.publishedAt || assignment.createdAt);
+    const progressShare = assigneeCount
+      ? {
+        done: Math.round((completedCount / assigneeCount) * 100),
+        progress: Math.round((inProgressCount / assigneeCount) * 100),
+        idle: Math.round((notStartedCount / assigneeCount) * 100),
+      }
+      : { done: 0, progress: 0, idle: 0 };
+    const insights = analyticsInsights(detail);
+
     return `
-      <div class="hw-lib hw-sent-detail">
-        <nav class="hw-lib-crumb" aria-label="パンくず">
-          <button type="button" class="hw-lib-crumb-link" data-sent-back>${escapeHtml(backLabel)}</button>
-          <span aria-hidden="true">/</span>
-          <span>進捗・分析</span>
-        </nav>
-        <header class="hw-lib-hero hw-lib-hero-compact">
-          <div class="hw-lib-hero-copy">
-            <h2>${escapeHtml(assignment.title || "宿題")}</h2>
-            <p>${teacherMeta}${escapeHtml(classes)} · ${escapeHtml(formatDueShort(assignment.dueOn))} · ${assignment.questionCount || 0}問</p>
+      <div class="hw-lib hw-sent-detail hw-analytics">
+        <div class="hw-an-top">
+          <button type="button" class="hw-an-back" data-sent-back>← 宿題一覧に戻る</button>
+          <div class="hw-lib-more hw-an-more">
+            <button type="button" class="hw-lib-more-btn" data-more aria-label="その他の操作" aria-haspopup="menu">⋯</button>
+            <div class="hw-lib-menu" hidden role="menu">
+              <button type="button" class="is-danger" data-sent-del="${escapeHtml(assignment.id || "")}" role="menuitem">この配信を削除</button>
+            </div>
           </div>
-          <div class="hw-sent-detail-actions">
-            <button type="button" class="hw-quiet" data-sent-back>一覧にもどる</button>
-            <button type="button" class="hw-sent-delete is-solid" data-sent-del="${escapeHtml(assignment.id || "")}">この配信を削除</button>
-          </div>
-        </header>
-        <section class="hw-sent-summary" aria-label="まとめ">
-          <article><strong>${summary.assigneeCount || 0}</strong><span>配信人数</span></article>
-          <article><strong>${summary.completedCount || 0}</strong><span>完了</span></article>
-          <article><strong>${summary.avgPercent || 0}%</strong><span>平均正答率</span></article>
-          <article><strong>${summary.avgStars || 0}</strong><span>平均スター</span></article>
-        </section>
-        <section class="hw-sent-panel">
-          <div class="hw-sent-panel-head">
-            <h3>生徒の進捗</h3>
-            <p>名前を開くと、正答・スター・問題ごとの結果が確認できます。</p>
-          </div>
-          <div class="hw-sent-students">
-            ${students.length ? students.map((student) => `
-              <details class="hw-sent-student tone-${escapeHtml(student.status)}">
-                <summary>
-                  <span class="hw-sent-student-name">${escapeHtml(student.name)}</span>
-                  <span class="hw-sent-student-status">${escapeHtml(statusLabel(student.status))}</span>
-                  <span class="hw-sent-student-score">${student.correctCount || 0}/${student.total || 0}</span>
-                  <span class="hw-sent-student-stars" title="あつめたスター">${student.stars ? `★ ${student.stars}` : "★ –"}</span>
-                  <span class="hw-sent-student-bar" aria-hidden="true"><i style="width:${Math.max(0, Math.min(100, student.percent || 0))}%"></i></span>
-                  <span class="hw-sent-student-pct">${student.percent || 0}%</span>
-                </summary>
-                <div class="hw-sent-student-body">
-                  <p class="hw-sent-student-meta">
-                    学習時間 ${escapeHtml(formatDuration(student.timeSpentMs))}
-                    ${student.stars ? ` · スター ${student.stars}` : ""}
-                    ${student.reviewCompleted ? " · ふくしゅう完了" : ""}
-                    ${student.firstAttempted
-                      ? ` · 初回正解 ${student.firstCorrectCount || 0}/${student.firstAttempted}`
-                      : ""}
-                    ${student.struggleVocab?.length ? ` · 苦戦単語: ${escapeHtml(student.struggleVocab.join(", "))}` : ""}
-                  </p>
-                  <ul class="hw-sent-attempt-list">
-                    ${(student.attempts || []).map((attempt) => `
-                      <li class="${attempt.tried ? (attempt.correct ? "is-ok" : "is-ng") : "is-pending"}">
-                        <span class="hw-sent-attempt-mark" aria-hidden="true">${attempt.tried ? (attempt.correct ? "○" : "×") : "–"}</span>
-                        <span class="hw-sent-attempt-main">
-                          <strong>${escapeHtml(typeLabel(attempt.type))}</strong>
-                          <small>${escapeHtml(attempt.prompt || "（問題文なし）")}</small>
-                        </span>
-                        <span class="hw-sent-attempt-side">
-                          ${attempt.tried
-                            ? `${attempt.firstCorrect === false ? "初回ミス · " : (attempt.firstCorrect === true ? "初回正解 · " : "")}${attempt.tries || 0}回`
-                            : "未回答"}
-                        </span>
-                      </li>
-                    `).join("")}
-                  </ul>
-                </div>
-              </details>
-            `).join("") : `<p class="hw-sent-empty">この宿題に割り当てられた生徒がいません。</p>`}
+        </div>
+
+        <section class="hw-an-head" aria-label="宿題情報">
+          <header class="hw-an-hero">
+            <div class="hw-an-hero-icon" aria-hidden="true">${ICONS.books}</div>
+            <div class="hw-an-hero-copy">
+              <h2>${escapeHtml(assignment.title || "宿題")}</h2>
+              <p>${escapeHtml(classes)} · ${qCount}問</p>
+            </div>
+            <span class="hw-an-badge is-sent">配信済み</span>
+          </header>
+          <div class="hw-an-meta">
+            <div><span>クラス名</span><strong>${escapeHtml(classes)}</strong></div>
+            <div><span>配信した先生</span><strong>${escapeHtml(teacher)}</strong></div>
+            <div><span>配信日時</span><strong>${escapeHtml(publishedLabel)}</strong></div>
+            <div><span>提出期限</span><strong>${escapeHtml(dueLabel)}</strong></div>
+            <div><span>配信人数</span><strong>${assigneeCount}人</strong></div>
+            <div><span>問題数</span><strong>${qCount}問</strong></div>
           </div>
         </section>
-        <section class="hw-sent-panel">
-          <div class="hw-sent-panel-head">
-            <h3>問題別の正誤分析</h3>
-            <p>どの問題でつまずいているかを確認できます。</p>
+
+        <section class="hw-an-kpis" aria-label="学習指標">
+          <article class="hw-an-kpi is-done">
+            <span class="hw-an-kpi-ico" aria-hidden="true">✓</span>
+            <span class="hw-an-kpi-label">完了率</span>
+            <strong>${completionRate}%</strong>
+            <small>${completedCount} / ${assigneeCount}人が完了</small>
+          </article>
+          <article class="hw-an-kpi is-progress">
+            <span class="hw-an-kpi-ico" aria-hidden="true">${ICONS.chart}</span>
+            <span class="hw-an-kpi-label">平均進捗率</span>
+            <strong>${avgProgress}%</strong>
+            <small>${avgAnswered != null ? `平均${avgAnswered} / ${qCount}問` : `回答の進み具合`}</small>
+          </article>
+          <article class="hw-an-kpi is-accuracy">
+            <span class="hw-an-kpi-ico" aria-hidden="true">◎</span>
+            <span class="hw-an-kpi-label">平均正答率</span>
+            <strong>${metricOrDash(avgAccuracy, "%")}</strong>
+            <small>${avgAccuracy == null ? "回答済みの問題がありません" : "回答済みの問題を対象"}</small>
+          </article>
+          <article class="hw-an-kpi is-stars">
+            <span class="hw-an-kpi-ico" aria-hidden="true">★</span>
+            <span class="hw-an-kpi-label">平均スター</span>
+            <strong>${metricOrDash(avgStars)}</strong>
+            <small>${avgStars == null ? "完了者なし" : "完了した生徒の平均"}</small>
+          </article>
+        </section>
+
+        <section class="hw-an-panel">
+          <div class="hw-an-panel-head">
+            <div>
+              <h3>宿題の取り組み状況</h3>
+              <p>配信した ${assigneeCount} 人の学習ステータスです。</p>
+            </div>
           </div>
-          <div class="hw-sent-questions">
-            ${questions.length ? `
-              <div class="hw-sent-q-table" role="table" aria-label="問題別分析">
-                <div class="hw-sent-q-row is-head" role="row">
-                  <span role="columnheader">問題</span>
-                  <span role="columnheader">正答</span>
-                  <span role="columnheader">誤答</span>
-                  <span role="columnheader">正答率</span>
-                  <span role="columnheader">初回正解</span>
-                </div>
-                ${questions.map((question) => `
-                  <div class="hw-sent-q-row" role="row">
-                    <span class="hw-sent-q-prompt" role="cell">
-                      <strong>${escapeHtml(typeLabel(question.type))}</strong>
-                      <small>${escapeHtml(question.prompt || "（問題文なし）")}</small>
-                      ${question.struggles ? `<em class="hw-sent-q-warn">苦戦 ${question.struggles}人</em>` : ""}
-                    </span>
-                    <span role="cell">${question.correct || 0}</span>
-                    <span role="cell">${question.incorrect || 0}</span>
-                    <span role="cell">${question.correctRate == null ? "—" : `${question.correctRate}%`}</span>
-                    <span role="cell">${question.firstCorrectRate == null ? "—" : `${question.firstCorrectRate}%`}</span>
-                  </div>
-                `).join("")}
+          <div class="hw-an-stack" role="img" aria-label="完了${completedCount}人、進行中${inProgressCount}人、未開始${notStartedCount}人">
+            <i class="is-done" style="width:${progressShare.done}%"></i>
+            <i class="is-progress" style="width:${progressShare.progress}%"></i>
+            <i class="is-idle" style="width:${progressShare.idle}%"></i>
+          </div>
+          <ul class="hw-an-legend">
+            <li><i class="is-done"></i>完了 ${completedCount}人</li>
+            <li><i class="is-progress"></i>進行中 ${inProgressCount}人</li>
+            <li><i class="is-idle"></i>未開始 ${notStartedCount}人</li>
+          </ul>
+        </section>
+
+        <section class="hw-an-panel">
+          <div class="hw-an-panel-head">
+            <div>
+              <h3>生徒の進捗</h3>
+              <p>名前を開くと、正答・スター・問題ごとの結果が確認できます。</p>
+            </div>
+            <div class="hw-an-tools">
+              <label class="hw-an-select">
+                <span class="visually-hidden">絞り込み</span>
+                <select id="hw-an-student-filter">
+                  <option value="all">すべて</option>
+                  <option value="not_started">未開始</option>
+                  <option value="in_progress">進行中</option>
+                  <option value="completed">完了</option>
+                </select>
+              </label>
+              <label class="hw-an-select">
+                <span class="visually-hidden">並び替え</span>
+                <select id="hw-an-student-sort">
+                  <option value="status">ステータス順</option>
+                  <option value="name">名前順</option>
+                  <option value="progress">進捗順</option>
+                  <option value="accuracy">正答率順</option>
+                  <option value="finished">完了日順</option>
+                </select>
+              </label>
+            </div>
+          </div>
+          <div class="hw-an-students" id="hw-an-students"></div>
+        </section>
+
+        ${insights.length ? `
+          <section class="hw-an-panel hw-an-insights">
+            <div class="hw-an-panel-head">
+              <div>
+                <h3>学習のポイント</h3>
+                <p>次の授業で確認するとよいポイントです。</p>
               </div>
-            ` : `<p class="hw-sent-empty">問題データがありません。</p>`}
+            </div>
+            <ul class="hw-an-insight-list">
+              ${insights.map((tip) => `
+                <li>
+                  <strong>${escapeHtml(tip.title)}</strong>
+                  <span>${escapeHtml(tip.detail)}</span>
+                </li>
+              `).join("")}
+            </ul>
+          </section>
+        ` : ""}
+
+        <section class="hw-an-panel">
+          <div class="hw-an-panel-head">
+            <div>
+              <h3>問題別の正誤分析</h3>
+              <p>生徒がどの問題でつまづいているか確認しましょう。</p>
+            </div>
+            <div class="hw-an-tools">
+              <label class="hw-an-select">
+                <span class="visually-hidden">問題フィルタ</span>
+                <select id="hw-an-q-filter">
+                  <option value="all">すべての問題</option>
+                  <option value="struggle">つまずきの多い問題</option>
+                  <option value="unanswered">未回答の問題</option>
+                  <option value="multipleChoice">4択</option>
+                  <option value="matching">線つなぎ</option>
+                  <option value="spelling">スペリング</option>
+                  <option value="sentence">文づくり</option>
+                </select>
+              </label>
+              <label class="hw-an-select">
+                <span class="visually-hidden">並び替え</span>
+                <select id="hw-an-q-sort">
+                  <option value="order">出題順</option>
+                  <option value="low">正答率が低い順</option>
+                  <option value="high">正答率が高い順</option>
+                </select>
+              </label>
+            </div>
           </div>
+          <div class="hw-an-questions" id="hw-an-questions"></div>
+          <ul class="hw-an-legend is-rates">
+            <li><i class="is-good"></i>80%以上</li>
+            <li><i class="is-mid"></i>50–79%</li>
+            <li><i class="is-low"></i>50%未満</li>
+            <li><i class="is-idle"></i>未回答</li>
+          </ul>
         </section>
+      </div>`;
+  }
+
+  function studentRowsHtml(students) {
+    if (!students.length) {
+      return `<p class="hw-sent-empty">該当する生徒がいません。</p>`;
+    }
+    return students.map((student) => {
+      const progress = student.progressPercent
+        ?? (student.total ? Math.round(((student.answeredCount ?? student.correctCount) / student.total) * 100) : 0);
+      const answered = student.answeredCount ?? student.correctCount ?? 0;
+      const total = student.total || 0;
+      const accuracy = student.accuracyPercent;
+      const firstAcc = student.firstAccuracyPercent
+        ?? (student.firstAttempted
+          ? Math.round(((student.firstCorrectCount || 0) / student.firstAttempted) * 100)
+          : null);
+      const stars = student.completed || student.stars
+        ? (student.stars ? `★ ${student.stars}` : "★ —")
+        : "";
+      const activity = student.finishedAt
+        ? `完了 ${formatDateTime(student.finishedAt)}`
+        : (student.updatedAt ? `最終 ${formatDateTime(student.updatedAt)}` : "");
+      return `
+        <details class="hw-an-student tone-${escapeHtml(student.status)}">
+          <summary>
+            <span class="hw-an-avatar" aria-hidden="true">${escapeHtml(studentInitial(student.name))}</span>
+            <span class="hw-an-student-main">
+              <span class="hw-an-student-name">${escapeHtml(student.name)}</span>
+              <span class="hw-an-student-sub">
+                <em class="hw-an-status is-${escapeHtml(student.status)}">${escapeHtml(statusLabel(student.status))}</em>
+                <span>${answered} / ${total}問</span>
+                ${accuracy != null ? `<span>正答率 ${accuracy}%</span>` : ""}
+                ${firstAcc != null ? `<span>初回 ${firstAcc}%</span>` : ""}
+                ${stars ? `<span class="hw-an-stars">${escapeHtml(stars)}</span>` : ""}
+                ${activity ? `<span>${escapeHtml(activity)}</span>` : ""}
+              </span>
+              <span class="hw-an-student-bar" aria-hidden="true"><i class="is-${escapeHtml(student.status)}" style="width:${Math.max(0, Math.min(100, progress))}%"></i></span>
+            </span>
+            <span class="hw-an-student-pct">${progress}%</span>
+            <span class="hw-an-chevron" aria-hidden="true">›</span>
+          </summary>
+          <div class="hw-sent-student-body">
+            <p class="hw-sent-student-meta">
+              学習時間 ${escapeHtml(formatDuration(student.timeSpentMs))}
+              ${student.stars ? ` · スター ${student.stars}` : ""}
+              ${student.reviewCompleted ? " · ふくしゅう完了" : ""}
+              ${student.firstAttempted
+                ? ` · 初回正解 ${student.firstCorrectCount || 0}/${student.firstAttempted}`
+                : ""}
+              ${student.struggleVocab?.length ? ` · 苦戦単語: ${escapeHtml(student.struggleVocab.join(", "))}` : ""}
+            </p>
+            <ul class="hw-sent-attempt-list">
+              ${(student.attempts || []).map((attempt, index) => `
+                <li class="${attempt.tried ? (attempt.correct ? "is-ok" : "is-ng") : "is-pending"}">
+                  <span class="hw-sent-attempt-mark" aria-hidden="true">${attempt.tried ? (attempt.correct ? "○" : "×") : "–"}</span>
+                  <span class="hw-sent-attempt-main">
+                    <strong>No.${qNumber(index + 1)} · ${escapeHtml(typeLabel(attempt.type))}</strong>
+                    <small>${escapeHtml(attempt.prompt || "（問題文なし）")}</small>
+                  </span>
+                  <span class="hw-sent-attempt-side">
+                    ${attempt.tried
+                      ? `${attempt.firstCorrect === false ? "初回ミス · " : (attempt.firstCorrect === true ? "初回正解 · " : "")}${attempt.tries || 0}回`
+                      : "未回答"}
+                  </span>
+                </li>
+              `).join("")}
+            </ul>
+          </div>
+        </details>`;
+    }).join("");
+  }
+
+  function questionRowsHtml(questions, assigneeCount) {
+    if (!questions.length) {
+      return `<p class="hw-sent-empty">該当する問題がありません。</p>`;
+    }
+    return `
+      <div class="hw-an-q-table" role="table" aria-label="問題別分析">
+        <div class="hw-an-q-row is-head" role="row">
+          <span role="columnheader">No.</span>
+          <span role="columnheader">問題内容</span>
+          <span role="columnheader">回答人数</span>
+          <span role="columnheader">正解</span>
+          <span role="columnheader">誤答</span>
+          <span role="columnheader">初回正答率</span>
+          <span role="columnheader">正答率</span>
+        </div>
+        ${questions.map((question) => {
+          const tone = accuracyTone(question.correctRate);
+          const firstTone = accuracyTone(question.firstCorrectRate);
+          const rateCell = question.correctRate == null
+            ? `<span class="hw-an-rate is-none">— <small>未回答</small></span>`
+            : `<span class="hw-an-rate is-${tone}"><strong>${question.correctRate}%</strong><i style="width:${question.correctRate}%"></i></span>`;
+          const firstCell = question.firstCorrectRate == null
+            ? `<span class="hw-an-rate is-none">—</span>`
+            : `<span class="hw-an-rate is-${firstTone}"><strong>${question.firstCorrectRate}%</strong><i style="width:${question.firstCorrectRate}%"></i></span>`;
+          return `
+            <div class="hw-an-q-row" role="row" data-q-id="${escapeHtml(question.id || "")}">
+              <span class="hw-an-q-no" role="cell">${qNumber(question.number || ((question.index || 0) + 1))}</span>
+              <span class="hw-an-q-prompt" role="cell">
+                <strong><span class="hw-an-q-type">${escapeHtml(typeLabel(question.type))}</span></strong>
+                <small>${escapeHtml(question.prompt || "（問題文なし）")}</small>
+                ${question.vocabKey ? `<em class="hw-an-q-vocab">${escapeHtml(question.vocabKey)}</em>` : ""}
+              </span>
+              <span role="cell">${question.attempted || 0}/${assigneeCount || 0}</span>
+              <span role="cell">${question.correct || 0}</span>
+              <span role="cell">${question.incorrect || 0}</span>
+              <span role="cell">${firstCell}</span>
+              <span role="cell">${rateCell}</span>
+            </div>`;
+        }).join("")}
       </div>`;
   }
 
@@ -1562,7 +2005,7 @@ export async function mountHomeworkHub(root, options) {
     hub.innerHTML = libraryHtml();
     bindLibrary();
     updateTabs();
-    syncSentToolbar();
+    syncFilterOptions();
     paintLibraryGrid();
     if (tab === "teachers") {
       if (!state.teacherItems.length) await refreshTeacherHomework();
@@ -1571,13 +2014,135 @@ export async function mountHomeworkHub(root, options) {
     }
   }
 
+  function filteredStudents(detail) {
+    const ui = state.sentDetailUi || {};
+    let rows = [...(detail.students || [])];
+    if (ui.studentFilter && ui.studentFilter !== "all") {
+      rows = rows.filter((row) => row.status === ui.studentFilter);
+    }
+    const sort = ui.studentSort || "status";
+    rows.sort((a, b) => {
+      if (sort === "name") return String(a.name).localeCompare(String(b.name), "ja");
+      if (sort === "progress") return (b.progressPercent || 0) - (a.progressPercent || 0);
+      if (sort === "accuracy") {
+        const av = a.accuracyPercent == null ? -1 : a.accuracyPercent;
+        const bv = b.accuracyPercent == null ? -1 : b.accuracyPercent;
+        return bv - av;
+      }
+      if (sort === "finished") return (b.finishedAt || 0) - (a.finishedAt || 0);
+      const rank = { completed: 0, in_progress: 1, not_started: 2 };
+      return (rank[a.status] - rank[b.status]) || String(a.name).localeCompare(String(b.name), "ja");
+    });
+    return rows;
+  }
+
+  function filteredQuestions(detail) {
+    const ui = state.sentDetailUi || {};
+    let rows = (detail.questions || []).map((question, index) => ({
+      ...question,
+      index: question.index ?? index,
+      number: question.number ?? index + 1,
+    }));
+    const filter = ui.questionFilter || "all";
+    if (filter === "struggle") {
+      rows = rows.filter((q) => (q.correctRate != null && q.correctRate < 50) || (q.struggles || 0) > 0);
+    } else if (filter === "unanswered") {
+      rows = rows.filter((q) => !q.attempted);
+    } else if (["multipleChoice", "matching", "spelling", "sentence"].includes(filter)) {
+      rows = rows.filter((q) => q.type === filter);
+    }
+    const sort = ui.questionSort || "order";
+    if (sort === "low") {
+      rows.sort((a, b) => {
+        const av = a.correctRate == null ? 101 : a.correctRate;
+        const bv = b.correctRate == null ? 101 : b.correctRate;
+        return av - bv || a.number - b.number;
+      });
+    } else if (sort === "high") {
+      rows.sort((a, b) => {
+        const av = a.correctRate == null ? -1 : a.correctRate;
+        const bv = b.correctRate == null ? -1 : b.correctRate;
+        return bv - av || a.number - b.number;
+      });
+    } else {
+      rows.sort((a, b) => a.number - b.number);
+    }
+    return rows;
+  }
+
+  function paintSentDetailLists() {
+    const detail = state.sentDetail;
+    if (!detail) return;
+    const studentHost = hub.querySelector("#hw-an-students");
+    const questionHost = hub.querySelector("#hw-an-questions");
+    if (studentHost) studentHost.innerHTML = studentRowsHtml(filteredStudents(detail));
+    if (questionHost) {
+      questionHost.innerHTML = questionRowsHtml(
+        filteredQuestions(detail),
+        detail.summary?.assigneeCount || 0,
+      );
+    }
+  }
+
   function bindSentDetail() {
+    const ui = state.sentDetailUi || (state.sentDetailUi = {
+      studentFilter: "all",
+      studentSort: "status",
+      questionFilter: "all",
+      questionSort: "order",
+    });
     hub.querySelectorAll("[data-sent-back]").forEach((btn) => {
       btn.onclick = () => { backToSentList(); };
     });
     hub.querySelectorAll("[data-sent-del]").forEach((btn) => {
-      btn.onclick = () => deleteSentItem(btn.dataset.sentDel, { fromDetail: true });
+      btn.onclick = () => {
+        closeMenus();
+        deleteSentItem(btn.dataset.sentDel, { fromDetail: true });
+      };
     });
+    hub.querySelectorAll("[data-more]").forEach((btn) => {
+      btn.onclick = (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const menu = btn.parentElement?.querySelector(".hw-lib-menu");
+        const open = menu && !menu.hidden;
+        closeMenus();
+        if (menu && !open) menu.hidden = false;
+      };
+    });
+    const studentFilter = hub.querySelector("#hw-an-student-filter");
+    const studentSort = hub.querySelector("#hw-an-student-sort");
+    const qFilter = hub.querySelector("#hw-an-q-filter");
+    const qSort = hub.querySelector("#hw-an-q-sort");
+    if (studentFilter) {
+      studentFilter.value = ui.studentFilter || "all";
+      studentFilter.onchange = () => {
+        ui.studentFilter = studentFilter.value;
+        paintSentDetailLists();
+      };
+    }
+    if (studentSort) {
+      studentSort.value = ui.studentSort || "status";
+      studentSort.onchange = () => {
+        ui.studentSort = studentSort.value;
+        paintSentDetailLists();
+      };
+    }
+    if (qFilter) {
+      qFilter.value = ui.questionFilter || "all";
+      qFilter.onchange = () => {
+        ui.questionFilter = qFilter.value;
+        paintSentDetailLists();
+      };
+    }
+    if (qSort) {
+      qSort.value = ui.questionSort || "order";
+      qSort.onchange = () => {
+        ui.questionSort = qSort.value;
+        paintSentDetailLists();
+      };
+    }
+    paintSentDetailLists();
   }
 
   async function deleteTeacherItem(id) {
@@ -2144,12 +2709,21 @@ export async function mountHomeworkHub(root, options) {
             setHomeworkStudioFocus(false);
             rememberView("library");
             // Replace the studio history entry so Back from library returns to the prior hub screen.
-            syncHubHistory("library", { mode: "replace", tab: opts.tab || "all" });
+            const nextTab = opts.tab === "draft" ? "mine" : (opts.tab || "all");
+            const nextMineScope = opts.tab === "draft" || opts.mineScope === "draft"
+              ? "draft"
+              : (opts.tab === "sent" || opts.mineScope === "sent" ? "sent" : "published");
+            syncHubHistory("library", {
+              mode: "replace",
+              tab: nextTab === "sent" ? "sent" : nextTab,
+              mineScope: nextMineScope,
+            });
             return withHubLoading(
               () => mountHomeworkHub(root, {
                 ...options,
                 initialView: "library",
-                initialTab: opts.tab || "all",
+                initialTab: opts.tab === "draft" ? "draft" : nextTab,
+                initialMineScope: nextMineScope,
                 libNotice: opts.notice || "",
                 skipResume: true,
               }),
@@ -2348,6 +2922,8 @@ export async function mountHomeworkHub(root, options) {
       paintAssignSummary(item);
     });
     hub.querySelector("#hw-lib-due")?.addEventListener("change", () => paintAssignSummary(item));
+    const { bindLearnyDatePicker } = await import(`./homework-studio.js?v=${CACHE}`);
+    bindLearnyDatePicker(hub.querySelector("#hw-lib-due"));
     hub.querySelector("#hw-lib-send").onclick = () => sendAssignment(item);
   }
 
@@ -2435,6 +3011,15 @@ export async function mountHomeworkHub(root, options) {
       return demo;
     }
     try {
+      // Teachers may only load rosters for their own classes; owner may load any.
+      if (options.role !== "owner" && options.uid) {
+        const classSnap = await getDoc(doc(options.db, "classes", classId));
+        const ownerId = classSnap.exists() ? (classSnap.data()?.teacherId || "") : "";
+        if (!classSnap.exists() || (ownerId && ownerId !== options.uid)) {
+          state.classStudents[classId] = [];
+          return [];
+        }
+      }
       const snap = await getDocs(query(collection(options.db, "bookings"), where("classId", "==", classId)));
       const rows = [];
       const seen = new Set();
@@ -2517,11 +3102,33 @@ export async function mountHomeworkHub(root, options) {
       ? query(collection(options.db, "classes"), where("status", "==", "open"))
       : query(collection(options.db, "classes"), where("teacherId", "==", options.uid));
     const snap = await getDocs(classQuery);
-    state.classes = snap.docs.map((item) => ({ id: item.id, title: item.data().title || "クラス" }));
+    const teacherIds = [...new Set(snap.docs.map((item) => item.data()?.teacherId).filter(Boolean))];
+    const teacherNames = new Map();
+    await Promise.all(teacherIds.map(async (id) => {
+      try {
+        const user = await getDoc(doc(options.db, "users", id));
+        const data = user.data() || {};
+        teacherNames.set(id, data.displayName || data.email || "先生");
+      } catch {
+        teacherNames.set(id, "先生");
+      }
+    }));
+    state.classes = snap.docs.map((item) => {
+      const data = item.data() || {};
+      const teacherId = data.teacherId || "";
+      const teacherName = String(teacherNames.get(teacherId) || data.teacherName || "").trim()
+        || (teacherId ? "先生" : "");
+      return {
+        id: item.id,
+        title: data.title || "クラス",
+        teacherId,
+        teacherName,
+      };
+    });
     host.innerHTML = state.classes.length
       ? state.classes.map((item) => `<label class="hw-class-card">
           <input data-class type="checkbox" value="${escapeHtml(item.id)}">
-          <span class="hw-class-card-body"><strong>${escapeHtml(item.title)}</strong><small>…</small></span>
+          <span class="hw-class-card-body"><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.teacherName || "…")}</small></span>
         </label>`).join("")
       : `<p class="hw-note">担当クラスがまだありません。</p>`;
     const preset = homeworkClass();

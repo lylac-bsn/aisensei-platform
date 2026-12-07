@@ -1,6 +1,7 @@
 import { playPrompt, stopPrompt, unlockHomeworkAudio } from "./homework-audio.js?v=20261128-nofeedback";
 import { hydrateHomeworkVoice, linesForQuestions } from "./homework-voice-bank.js?v=20261128-nofeedback";
 import { playHomeworkSfx, preloadHomeworkSfx, resultSound, stopHomeworkSfx } from "./homework-sfx.js?v=20261031-hw-voicefix";
+import { panelLoadingHtml } from "./hub-loading.js?v=20261205-loadui1";
 
 const PRAISE = ["せいかい！", "すごいね！", "そのちょうし！", "ばっちり！", "やったね！", "いいね！"];
 const MISS_TIPS = ["おしい！", "だいじょうぶ！", "つぎも がんばろう！", "もういっかい！"];
@@ -96,7 +97,13 @@ export async function mountHomeworkPlayer(root, options) {
   if (!replay && saved?.completed) {
     stars = Math.max(0, Math.round(Number(saved.stars) || 0));
     reviewUsed = Boolean(saved.reviewCompleted);
-    await paintDone(saved.correctCount ?? source.length, saved.total || source.length, false);
+    // Prefer local outcomes (same as preview) over a stale server correctCount.
+    const savedCorrect = Math.max(
+      countCorrect(),
+      Math.round(Number(saved.correctCount) || 0)
+    );
+    // Viewing saved results: replay the celebration (owl, sound) but do not re-submit.
+    await paintDone(savedCorrect, saved.total || source.length, true, { sync: false });
     return;
   }
   let pendingReviewIntro = false;
@@ -168,19 +175,27 @@ export async function mountHomeworkPlayer(root, options) {
     return source.filter((question) => attemptRecorded(outcomes.get(question.id))).length;
   }
 
+  function hasMissedQuestions() {
+    return source.some((question) => {
+      const outcome = outcomes.get(question.id);
+      return outcome && !outcome.correct;
+    });
+  }
+
   /** Visual session progress only — scoring/reporting stay on existing attempt data. */
   function sessionProgress() {
     const mainTotal = Math.max(source.length, 1);
+    const mainDone = mainAttemptedCount();
     if (!reviewing) {
-      const mainPct = Math.min(
-        MAIN_PROGRESS_CAP,
-        (mainAttemptedCount() / mainTotal) * MAIN_PROGRESS_CAP,
-      );
+      // Reserve the last 10% only when a missed-question review is still ahead.
+      const reviewPending = !reviewUsed && hasMissedQuestions();
+      const mainCap = reviewPending || mainDone < mainTotal ? MAIN_PROGRESS_CAP : 100;
+      const mainPct = Math.min(mainCap, (mainDone / mainTotal) * mainCap);
       return { mainPct, reviewPct: 0, overall: mainPct };
     }
     const reviewTotal = Math.max(order.length, 1);
     const reviewDone = Math.min(
-      Math.max(reviewAttempted, cursor, 0),
+      Math.max(reviewAttempted, cursor + (attemptRecorded(outcomes.get(order[cursor]?.id)) ? 1 : 0), 0),
       order.length,
     );
     const reviewPct = (reviewDone / reviewTotal) * REVIEW_PROGRESS_CAP;
@@ -223,12 +238,24 @@ export async function mountHomeworkPlayer(root, options) {
     return Math.max(order.length - cursor, 0);
   }
 
-  function isFinalReviewQuestion() {
-    return reviewing && cursor >= order.length - 1;
+  function isLastInOrder() {
+    return order.length > 0 && cursor >= order.length - 1;
+  }
+
+  /** True when 「つぎへ」 would open the result screen (not another question / review). */
+  function nextLeadsToResults() {
+    if (!isLastInOrder()) return false;
+    if (reviewing || reviewUsed) return true;
+    const missed = source.some((question) => {
+      const outcome = outcomes.get(question.id);
+      return outcome && !outcome.correct;
+    });
+    if (missed) return false;
+    return source.every((question) => attemptRecorded(outcomes.get(question.id)));
   }
 
   function nextActionLabel() {
-    return isFinalReviewQuestion() ? "けっかをみる" : "つぎへ";
+    return nextLeadsToResults() ? "けっかをみる" : "つぎへ";
   }
 
   function countCorrect() {
@@ -442,8 +469,9 @@ export async function mountHomeworkPlayer(root, options) {
     }
     if (reviewing) {
       reviewAttempted = Math.max(reviewAttempted, cursor + 1);
-      refreshSessionBar(play);
     }
+    // Refresh after every answered question (main + review), not only in review.
+    refreshSessionBar(play);
   }
 
   /** Wrong answer: reveal the solution once, then continue (Duolingo-style). */
@@ -627,34 +655,52 @@ export async function mountHomeworkPlayer(root, options) {
     paintDone(countCorrect(), source.length);
   }
 
-  async function paintDone(correct, total, celebrate = true) {
+  async function paintDone(correct, total, celebrate = true, { sync = celebrate } = {}) {
     soundToken += 1;
     stopHomeworkSfx();
     stopPrompt();
     let summary = { correct, total, percent: total ? Math.round((correct / total) * 100) : 0, stars };
     // Only call finish when the student just completed a run — not when
     // re-opening an already-finished homework summary screen.
-    if (options.finish && celebrate) {
+    if (options.finish && sync) {
+      root.innerHTML = `<section class="hw-play hw-result-loading">${panelLoadingHtml("けっかをよみこみ中…")}</section>`;
       try {
+        const finished = await options.finish({
+          correct,
+          total,
+          stars,
+          reviewUsed,
+        });
         summary = {
           ...summary,
-          ...(await options.finish({
-            correct,
-            total,
-            stars,
-            reviewUsed,
-          })),
+          ...finished,
+          // Keep the live session score (preview parity) if sync lagged.
+          correct: Math.max(
+            Number(correct) || 0,
+            Number(finished?.correct) || 0
+          ),
+          total: Math.max(
+            Number(total) || 0,
+            Number(finished?.total) || 0
+          ),
+          stars: Math.max(
+            Number(stars) || 0,
+            Number(finished?.stars) || 0
+          ),
         };
+        summary.percent = summary.total
+          ? Math.round((summary.correct / summary.total) * 100)
+          : 0;
       } catch (error) {
         summary.error = error.message;
       }
     }
-    const finalCorrect = summary.correct ?? correct;
-    const finalTotal = summary.total || total;
+    const finalCorrect = Math.max(Number(summary.correct) || 0, Number(correct) || 0);
+    const finalTotal = Math.max(Number(summary.total) || 0, Number(total) || 0) || total;
     const finalStars = Math.max(0, Math.round(Number(summary.stars ?? stars) || 0));
     stars = finalStars;
     if (summary.reviewCompleted) reviewUsed = true;
-    const percent = summary.percent ?? (finalTotal ? Math.round((finalCorrect / finalTotal) * 100) : 0);
+    const percent = finalTotal ? Math.round((finalCorrect / finalTotal) * 100) : 0;
     const encourage = percent >= 100
       ? "ぜんもん せいかい！ すごいね！"
       : (percent >= 80

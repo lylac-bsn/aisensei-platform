@@ -154,20 +154,21 @@ service cloud.firestore {
     match /bookings/{bookingId} {
       // Missing docs: allow get so clients can probe known booking ids without
       // failing rule evaluation on resource.data. Existing docs stay scoped.
+      // Individual teachers only see their own class bookings; owner is school-wide.
       allow get: if request.auth != null && (
         resource == null
         || resource.data.studentId == request.auth.uid
         || resource.data.bookedBy == request.auth.uid
         || resource.data.teacherId == request.auth.uid
         || linkedParentOf(resource.data.studentId)
-        || isAdmin()
+        || isOwner()
       );
       allow list: if request.auth != null && (
         resource.data.studentId == request.auth.uid
         || resource.data.bookedBy == request.auth.uid
         || resource.data.teacherId == request.auth.uid
         || linkedParentOf(resource.data.studentId)
-        || isAdmin()
+        || isOwner()
       );
       allow write: if false;
     }
@@ -179,16 +180,18 @@ service cloud.firestore {
     }
 
     match /attendance/{classId} {
+      // Teachers only read their own attendance; owner can oversee all.
       allow read: if request.auth != null
-        && (resource.data.teacherId == request.auth.uid || isAdmin());
+        && (resource.data.teacherId == request.auth.uid || isOwner());
       allow write: if false;
     }
 
     match /classReports/{reportId} {
+      // Isolate reports per teacher. Owner may read school-wide; attendees may read their own.
       allow read: if request.auth != null && (
         resource.data.teacherId == request.auth.uid
         || request.auth.uid in resource.data.get('attendeeIds', [])
-        || isAdmin()
+        || isOwner()
       );
       allow write: if false;
     }
@@ -218,10 +221,11 @@ service cloud.firestore {
     }
 
     match /homeworkAssignments/{assignmentId} {
+      // Teachers only read their own assignments; owner may oversee all.
       allow read: if request.auth != null && (
         request.auth.uid in resource.data.get('assigneeIds', [])
         || resource.data.teacherId == request.auth.uid
-        || isAdmin()
+        || isOwner()
         || (resource.data.get('published', false) == true && resource.data.get('status', '') == 'draft')
       );
       allow write: if false;
