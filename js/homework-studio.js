@@ -89,11 +89,15 @@ function confirmTranslations(rows) {
     if (loading) loading.hidden = !busy;
     if (okLabel) okLabel.hidden = busy;
     if (okBusy) okBusy.hidden = !busy;
-    ok.disabled = busy || ok.disabled;
     if (cancel) cancel.disabled = busy;
     dialog.querySelectorAll("[data-ja]").forEach((input) => {
       input.readOnly = busy;
     });
+    if (busy) {
+      ok.disabled = true;
+    } else {
+      refresh();
+    }
   };
   dialog.addEventListener("input", refresh);
   document.body.appendChild(dialog);
